@@ -88,6 +88,7 @@
 
 ## 发版本流程
 
+- 每次功能更新完成后都必须记录版本：在 `CHANGELOG.md` 顶部保留 `Unreleased`，把本次变更整理成新的 `## vX.Y.Z - 日期` 版本记录，提升根目录 `VERSION`，提交后打对应 tag 并推送到远端（`origin`）。
 - 发版本时，先把 `CHANGELOG.md` 的 `Unreleased` 变更整理成新的版本记录，并保留空的 `Unreleased` 标题。
 - 按当前版本号提升一个版本，更新根目录 `VERSION`。
 - 将当前未提交的代码全部提交到 Git。

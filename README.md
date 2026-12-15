@@ -1,5 +1,7 @@
 # CH4KHO-canvas 画布
 
+当前版本：v1.1.0（版本记录见 [CHANGELOG.md](CHANGELOG.md)）
+
 面向 AI 图片创作的本地无限画布工作台。画布编排、AI 生图、参考图编辑、对话助手、提示词库、素材沉淀与在线素材浏览都在同一个界面里完成。
 
 本项目是 [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) 的二次开发分支，在其基础上增加了本地化数据目录、侧栏入口定制与在线素材（Civitai）标签。上游原作者信息按 MIT 协议保留，前端页面标识一并保留。
@@ -8,7 +10,7 @@
 
 - 原作者项目：[https://github.com/basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas)
 - 原项目许可证：[MIT](LICENSE)
-- 本分支地址：[https://github.com/CH4KH0/CH4KHO-canvas](https://github.com/CH4KH0/CH4KHO-canvas)
+- 本仓库地址：[https://github.com/CH4KH0/CH4KHO-canvas-studio](https://github.com/CH4KH0/CH4KHO-canvas-studio)
 
 感谢原作者开源。二次开发仅做增量修改，不改动上游的署名与页面标识。
 
