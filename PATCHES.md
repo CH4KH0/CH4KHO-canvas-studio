@@ -2,6 +2,7 @@
 
 本项目基于原作者 [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) 的 v1.0.0（`d916904`）构建。
 官方后续升级时，按本清单逐个重放自定义功能，避免被官方源码覆盖。所有自定义改动统一带 `[CH4KHO]` 注释标记。
+面向使用者的功能总览见 [CH4KHO-UPDATES.md](CH4KHO-UPDATES.md)。
 
 ## 基线
 
