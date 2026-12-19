@@ -800,7 +800,9 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         if (wasClick && clickedNodeId) {
             const clickedNode = nodesRef.current.find((node) => node.id === clickedNodeId);
             const clickedDefinition = clickedNode ? getNodeDefinition(clickedNode.type) : undefined;
-            if (clickedDefinition?.hidePanel || clickedDefinition?.panelPresentation === "fullscreen") {
+            if (clickedNode?.metadata?.titleWindow) {
+                setDialogNodeId(null);
+            } else if (clickedDefinition?.hidePanel || clickedDefinition?.panelPresentation === "fullscreen") {
                 // Clicking a display-only plugin node selects it without opening a lower panel.
                 setDialogNodeId((current) => (current === clickedNodeId ? current : null));
             } else if (clickedNode?.type !== CanvasNodeType.Group) {
