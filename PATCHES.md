@@ -104,6 +104,17 @@
 - 重放：官方更新后，脚本内集中在 `output_format` 与 `return data.data || ...` 两处；工作台集中在 `ImageSettingsPanel` 质量区块下方新增的「输出格式」区块。非 `gpt-image` 模型脚本照旧发送 `png`，行为不变。
 - 说明：缩略图仍是静态首帧（canvas → WebP），只有节点内预览改读原图，因此 GIF 会动但缩略图预览不动；下载走 `imageExtension(blob.type)`，GIF 直接得到 `.gif`。
 
+### 13. 参考内容「+」支持本地硬盘图片
+
+- 官方文件改动：
+  - `packages/workbench/src/components/canvas/canvas-node-reference-bar.tsx`（`+` 按钮改为 `DropdownMenu`，两个菜单项分别写明「从画布选择参考节点」「从本地硬盘选择图片」）
+  - `packages/workbench/src/components/canvas/canvas-node-prompt-panel.tsx`（两处 `CanvasNodeReferenceBar` 传入 `onSelectLocalFile`，放大编辑模式先关弹窗再选）
+  - `packages/workbench/src/lib/canvas/host-actions.ts`（`HostActionMap` 新增 `nodeSelectLocalReference`）
+  - `packages/workbench/src/pages/canvas/hooks/use-media-picker.ts`（抽出 `pickFiles`，本地参考用 `multiple: false` + `accept: "image/*"`，选中后 `canvasImportMedia({ sourceNodeId: nodeId, files: [file] })` 直接连线成参考节点）
+- 重放：官方更新后按上述四个文件合并；`pickFiles` 是新增公共函数，替换原有 `canvasOpenMediaPicker` 里的文件选择逻辑，本地参考复用同一函数，保证一次点击只走一条路径。
+- 说明：原「+」直接进画布选择模式，无法选本地图片。现在先弹来源菜单，两项文字明确区分来源；本地项只弹一次系统文件框且只能选一张，导入后自动作为参考节点连到当前提示词节点。
+- 提交：随本次修复提交。
+
 ## 数据安全边界
 
 - 项目数据、API Key、生成图片只在本地：`workspace/`、浏览器 localforage、本地模型配置。

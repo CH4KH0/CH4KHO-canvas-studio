@@ -1,5 +1,5 @@
-import { FileText, Image as ImageIcon, Music2, Plus, Puzzle, Video, X } from "lucide-react";
-import { HoverCard } from "radix-ui";
+import { FileText, FolderOpen, Image as ImageIcon, MousePointer2, Music2, Plus, Puzzle, Video, X } from "lucide-react";
+import { DropdownMenu, HoverCard } from "radix-ui";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -17,18 +17,38 @@ import { PluginError, getPluginErrorMessage } from "@infinite-canvas/shared/plug
 import { executeCommand } from "@workbench/lib/plugins/commands";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 
-export function CanvasNodeReferenceBar({ nodeId, scope, nodes, connectedNodes, onDisconnect, onStartSelection }: { nodeId: string; scope: ScopeBinding; nodes: readonly ReadonlyCanvasNode[]; connectedNodes: readonly ReadonlyCanvasNode[]; onDisconnect?: (fromNodeId: string, toNodeId: string) => void; onStartSelection?: (nodeId: string) => void }) {
+export function CanvasNodeReferenceBar({ nodeId, scope, nodes, connectedNodes, onDisconnect, onStartSelection, onSelectLocalFile }: { nodeId: string; scope: ScopeBinding; nodes: readonly ReadonlyCanvasNode[]; connectedNodes: readonly ReadonlyCanvasNode[]; onDisconnect?: (fromNodeId: string, toNodeId: string) => void; onStartSelection?: (nodeId: string) => void; onSelectLocalFile?: (nodeId: string) => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     useNodeRegistryVersion((state) => state.version);
     const references = connectedNodes.flatMap((sourceNode) => (sourceNode.type === CanvasNodeType.Group ? getGroupResourceNodes(sourceNode.id, nodes, "render", scope) : [sourceNode]).map((node) => ({ node, sourceNodeId: sourceNode.id })));
+    const addTriggerRef = useRef<HTMLButtonElement>(null);
     return (
         <div className="mb-2">
             <div className="mb-1.5 text-[11px] font-medium" style={{ color: theme.node.muted }}>参考内容</div>
             <div className="thin-scrollbar flex min-h-12 gap-2 overflow-x-auto pb-1">
                 {references.map(({ node, sourceNodeId }) => <ReferenceItem key={`${sourceNodeId}:${node.id}`} node={node} scope={scope} onRemove={() => onDisconnect?.(sourceNodeId, nodeId)} />)}
-                <button type="button" className="grid size-12 shrink-0 place-items-center rounded-xl border bg-transparent transition hover:opacity-70" style={{ borderColor: theme.toolbar.border, color: theme.node.muted }} title="从画布选择参考节点" onClick={() => onStartSelection?.(nodeId)}>
-                    <Plus className="size-4" />
-                </button>
+                <DropdownMenu.Root>
+                    <DropdownMenu.Trigger asChild>
+                        <button ref={addTriggerRef} type="button" className="grid size-12 shrink-0 place-items-center rounded-xl border bg-transparent transition hover:opacity-70" style={{ borderColor: theme.toolbar.border, color: theme.node.muted }} title="添加参考内容" aria-label="添加参考内容">
+                            <Plus className="size-4" />
+                        </button>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Portal container={addTriggerRef.current?.closest<HTMLElement>('[role="dialog"]') ?? undefined}>
+                        <DropdownMenu.Content side="top" align="start" sideOffset={6} collisionPadding={8}
+                            data-canvas-shortcuts-ignore data-canvas-no-zoom
+                            className="workbench-dialog z-[1200] min-w-48 rounded-lg bg-(--workbench-elevated-panel) p-1 text-(--workbench-elevated-text) shadow-lg"
+                            onEscapeKeyDown={(event) => event.stopPropagation()}>
+                            <DropdownMenu.Item className="flex cursor-pointer items-center gap-2 rounded px-2.5 py-2 text-sm outline-none data-highlighted:bg-accent" onSelect={() => onStartSelection?.(nodeId)}>
+                                <MousePointer2 className="size-4 opacity-70" />
+                                <span>从画布选择参考节点</span>
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item className="flex cursor-pointer items-center gap-2 rounded px-2.5 py-2 text-sm outline-none data-highlighted:bg-accent" onSelect={() => onSelectLocalFile?.(nodeId)}>
+                                <FolderOpen className="size-4 opacity-70" />
+                                <span>从本地硬盘选择图片</span>
+                            </DropdownMenu.Item>
+                        </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                </DropdownMenu.Root>
             </div>
         </div>
     );
