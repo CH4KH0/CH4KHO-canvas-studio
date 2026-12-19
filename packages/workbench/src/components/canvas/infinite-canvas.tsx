@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { canvasThemes, type CanvasBackgroundMode } from "@workbench/lib/canvas-theme";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
+import { useTabActive } from "@workbench/constant/tab-context";
 import type { ViewportTransform } from "@workbench/types/canvas";
 
 type InfiniteCanvasProps = {
@@ -22,6 +23,9 @@ const navigationBoundary = "[data-canvas-no-zoom],[role='dialog'],[role='alertdi
 
 export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = "lines", onViewportChange, onCanvasMouseDown, onCanvasDeselect, onCanvasDoubleClick, onContextMenu, onDrop, children }: InfiniteCanvasProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const tabActive = useTabActive();
+    const tabActiveRef = useRef(tabActive);
+    tabActiveRef.current = tabActive;
     const panState = useRef({
         isPanning: false,
         startX: 0,
@@ -52,6 +56,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
     useEffect(() => {
         let canvasSpaceHeld = false;
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (!tabActiveRef.current) return;
             if (event.key === "Control") setIsControlPressed(true);
             if (event.code !== "Space") return;
             if (!canvasSpaceHeld) {
@@ -64,6 +69,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         };
 
         const handleKeyUp = (event: KeyboardEvent) => {
+            if (!tabActiveRef.current) return;
             if (event.code === "Space" && canvasSpaceHeld) {
                 event.preventDefault();
                 canvasSpaceHeld = false;

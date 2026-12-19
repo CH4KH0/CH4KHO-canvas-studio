@@ -1,6 +1,6 @@
 import type { CanvasSnapshot, CommandContext, PluginCommand } from "@infinite-canvas/plugin-sdk";
 import { commands, nodeCreate, nodeOpenPanel, nodes } from "@infinite-canvas/plugin-sdk/builtin";
-import { CanvasNodeType, type Position } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { CanvasNodeType, type CanvasNodeMetadata, type Position } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { nanoid } from "nanoid";
 import { executeCommand } from "@workbench/lib/plugins/commands";
@@ -9,7 +9,7 @@ import { createCanvasNode } from "./canvas-node-factory";
 import { normalizeConnection } from "./canvas-node-geometry";
 import type { CanvasSession } from "./canvas-session";
 
-type CreateNodeInput = { type: string; position: Position; connection?: { nodeId: string; handleType: "source" | "target" } };
+type CreateNodeInput = { type: string; position: Position; metadata?: CanvasNodeMetadata; connection?: { nodeId: string; handleType: "source" | "target" } };
 
 export function registerCanvasNodeCreation(session: CanvasSession) {
     const prepare = (input: CreateNodeInput, context: CommandContext) => {
@@ -20,7 +20,7 @@ export function registerCanvasNodeCreation(session: CanvasSession) {
         if (input.connection && !graph.nodes.some((node) => node.id === input.connection!.nodeId)) throw new PluginError("PLUGIN_NOT_FOUND");
         if (!entry) throw new PluginError("PLUGIN_NOT_FOUND");
         entry.assertActive();
-        const node = createCanvasNode(input.type, input.position);
+        const node = createCanvasNode(input.type, input.position, input.metadata);
         const connection = input.connection && normalizeConnection(input.connection.nodeId, node.id, [...graph.nodes, node], input.connection.handleType);
         if (input.connection && !connection) throw new PluginError("PLUGIN_OPERATION_FAILED");
         return { entry, node, connection };
@@ -47,7 +47,7 @@ export function registerCanvasNodeCreation(session: CanvasSession) {
                 committed = true;
                 checkTargets();
                 const definition = entry.value;
-                const wantsPanel = !definition.hidePanel && (definition.Panel ? Boolean(definition.autoOpenPanel) : Boolean(definition.useBuiltinPanel)) && (!input.connection || input.type !== CanvasNodeType.Text && input.type !== CanvasNodeType.Audio);
+                const wantsPanel = !input.metadata?.titleWindow && !definition.hidePanel && (definition.Panel ? Boolean(definition.autoOpenPanel) : Boolean(definition.useBuiltinPanel)) && (!input.connection || input.type !== CanvasNodeType.Text && input.type !== CanvasNodeType.Audio);
                 if (wantsPanel) await executeCommand(nodeOpenPanel, { nodeId: node.id }, { scope: context.scope, signal, session });
                 checkTargets();
                 return context.canvas!.getSnapshot();

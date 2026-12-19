@@ -85,6 +85,8 @@ export const nodeMetadataSchema = z.object({
     webVideoTask: webVideoTaskSchema.optional(),
     groupId: z.string().optional(),
     interactive: z.boolean().optional(),
+    titleWindow: z.boolean().optional(),
+    titleColor: z.string().optional(),
 }).passthrough();
 export type CanvasNodeMetadata = z.infer<typeof nodeMetadataSchema>;
 export type CanvasTaskBinding = NonNullable<CanvasNodeMetadata["tasks"]>[number];

@@ -9,6 +9,7 @@ import { commandSchema, defineCommand } from "./commands";
 import type { PluginAgentTool } from "./types";
 import { projectDomainDeclarationSchema, type PluginProjectDomainDeclaration, type PluginScopeKind } from "@infinite-canvas/shared/plugins";
 import { canvasDocumentOpSchema } from "@infinite-canvas/shared/canvas/ops/apply";
+import { nodeMetadataSchema } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { modelCapabilities, type CallScript } from "@infinite-canvas/shared/models";
 import type { PluginSyncTransport, ResourcesCapability } from "./types";
 import { syncTransportFieldKeySchema, syncTransportIdSchema } from "@infinite-canvas/shared/workspace-config";
@@ -135,6 +136,7 @@ export const nodeCreate = defineCommand({
         type: z.string(),
         position: z.object({ x: z.number().finite(), y: z.number().finite() }).strict(),
         connection: z.object({ nodeId: z.string(), handleType: z.enum(["source", "target"]) }).strict().optional(),
+        metadata: nodeMetadataSchema.optional(),
     }).strict(),
     output: canvasSnapshotSchema,
 });

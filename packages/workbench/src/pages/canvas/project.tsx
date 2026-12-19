@@ -28,10 +28,11 @@ import { AssetPickerModal } from "@workbench/components/canvas/asset-picker-moda
 import { CanvasSidePanel } from "@workbench/components/canvas/canvas-side-panel";
 import { CanvasHoverPreview } from "@workbench/components/canvas/canvas-hover-preview";
 import { CanvasChrome } from "@workbench/components/canvas/canvas-chrome";
+import { useTabActive } from "@workbench/constant/tab-context";
 import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
 import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-actions";
 import { CanvasSession } from "@workbench/lib/canvas/canvas-session";
-import { canvasApply, canvasUndo, canvasRedo, canvasSelect, canvasViewport, canvasFocusNode, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, commands, nodePreviewImage, canvasImportMedia, canvasInsertAsset } from "@infinite-canvas/plugin-sdk/builtin";
+import { canvasApply, canvasUndo, canvasRedo, canvasSelect, canvasViewport, canvasFocusNode, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, commands, nodeCreate, nodePreviewImage, canvasImportMedia, canvasInsertAsset } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasAssetInput, CommandContext, PluginCommand } from "@infinite-canvas/plugin-sdk";
 import { executeCommand } from "@workbench/lib/plugins/commands";
 import { registerChangedCanvasAssets } from "@workbench/lib/canvas/register-canvas-asset";
@@ -133,6 +134,9 @@ export default function CanvasPage() {
 
 function InfiniteCanvasPage({ project, session }: { project: CanvasProject; session: CanvasSession }) {
     const commandOptions = useMemo(() => ({ session, scope: Object.freeze({ ...workspaceBinding, kind: "project" as const, projectId: session.projectId, signal: session.signal }), source: { kind: "ui" as const } }), [session]);
+    const tabActive = useTabActive();
+    const tabActiveRef = useRef(tabActive);
+    tabActiveRef.current = tabActive;
     const commitCanvas = useCallback((ops: CanvasDocumentOp[], nodeIds?: string[]) => {
         const pending = executeCommand(canvasApply, { ops, ...(nodeIds ? { selection: { nodeIds, connectionId: null } } : {}) }, commandOptions);
         void pending.catch((error) => { if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
@@ -569,6 +573,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     useEffect(() => {
         if (!referencePickerNodeId) return;
         const exit = (event: KeyboardEvent) => {
+            if (!tabActiveRef.current) return;
             if (event.key !== "Escape") return;
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -930,6 +935,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (!tabActiveRef.current) return;
             const target = event.target instanceof Element ? event.target : null;
             if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || target?.closest("[contenteditable='true'],[data-canvas-no-zoom],[data-canvas-shortcuts-ignore],[role='dialog'][aria-modal='true']")) return;
 
@@ -1024,7 +1030,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
     useEffect(() => {
         const handlePaste = (event: ClipboardEvent) => {
-            if (session.signal.aborted || event.defaultPrevented) return;
+            if (!tabActiveRef.current || session.signal.aborted || event.defaultPrevented) return;
             const target = event.target instanceof HTMLElement ? event.target : null;
             // 输入框、文本编辑器里的粘贴保持原生行为。
             if (target?.closest("input, textarea, select, [contenteditable='true']") || target?.isContentEditable) return;
@@ -1102,8 +1108,15 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const preventCanvasContextMenu = useCallback((event: ReactMouseEvent) => {
         if ((event.target as HTMLElement).closest("[data-node-id]")) return;
         event.preventDefault();
-        setContextMenu(null);
+        setContextMenu({ type: "canvas", x: event.clientX, y: event.clientY });
     }, []);
+
+    const addTitleWindow = useCallback((clientX: number, clientY: number) => {
+        const position = screenToCanvas(clientX, clientY);
+        void executeCommand(nodeCreate, { type: "text", position, metadata: { titleWindow: true, fontSize: 40, content: "" } }, commandOptions).catch((error) => {
+            if (!commandOptions.scope.signal.aborted) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
+        });
+    }, [commandOptions, screenToCanvas]);
 
     const handleAssetInsert = useCallback(async (asset: CanvasAssetInput, signal: AbortSignal) => {
         await executeCommand(canvasInsertAsset, { asset, position: getCanvasCenter!() }, { ...commandOptions, signal });
@@ -1261,6 +1274,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                     <CanvasNodeContextMenu
                         menu={contextMenu}
                         onClose={() => setContextMenu(null)}
+                        onAddTitleWindow={addTitleWindow}
                     />
                 ) : null}
 

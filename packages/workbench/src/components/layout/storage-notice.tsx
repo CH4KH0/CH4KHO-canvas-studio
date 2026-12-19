@@ -24,22 +24,18 @@ export function StorageNotice({ children }: { children: (open: boolean) => React
     const [dismissedNotice, setDismissedNotice] = useState("");
     useEffect(() => {
         const flushSettings = () => Promise.all([channelWrites.flush(), workspaceConfigWrites.flush()]).catch(() => undefined);
-        const beforeUnload = (event: BeforeUnloadEvent) => {
-            const savingSettings = channelWrites.saving || workspaceConfigWrites.saving;
-            if (savingSettings) void flushSettings();
-            if (savingSettings || Object.keys(useCanvasStore.getState().projectDeletions).length || Object.values(useCanvasStore.getState().saveStatus).some((status) => status !== "saved")) {
-                event.preventDefault();
-                event.returnValue = "";
-            }
+        const flushOnUnload = () => {
+            void flushSettings();
+            void useCanvasStore.getState().flush().catch(() => undefined);
         };
         const flush = () => {
             if (document.visibilityState !== "hidden") return;
             void flushSettings();
             void useCanvasStore.getState().flush().catch(() => undefined);
         };
-        window.addEventListener("beforeunload", beforeUnload);
+        window.addEventListener("beforeunload", flushOnUnload);
         document.addEventListener("visibilitychange", flush);
-        return () => { window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("visibilitychange", flush); };
+        return () => { window.removeEventListener("beforeunload", flushOnUnload); document.removeEventListener("visibilitychange", flush); };
     }, []);
     const projectId = match?.params.id ?? Object.keys(deletions).find((id) => deletions[id] === "error") ?? Object.keys(statuses).find((id) => statuses[id] === "error");
     const status = projectId ? statuses[projectId] : undefined;

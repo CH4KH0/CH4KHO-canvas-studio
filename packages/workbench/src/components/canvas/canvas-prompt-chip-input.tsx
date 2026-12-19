@@ -10,6 +10,7 @@ import { useThemeStore } from "@workbench/stores/use-theme-store";
 import type { CanvasResourceReference } from "@workbench/lib/canvas/canvas-resource-references";
 import { useImagePreview } from "@workbench/hooks/use-image-preview";
 import { getImagePreviewRevision, loadImagePreview, previewUrlFor, subscribeImagePreviews } from "@workbench/services/image-storage";
+import { CanvasPromptLibraryDialog } from "./canvas-prompt-library-dialog";
 
 type Props = {
     value: string;
@@ -41,6 +42,9 @@ export function CanvasPromptChipInput({ value, references, onChange, onSubmit, c
     const lastEmittedRef = useRef(value);
     const [mention, setMention] = useState<MentionState | null>(null);
     const [activeIndex, setActiveIndex] = useState(0);
+    const [injectMenu, setInjectMenu] = useState<{ x: number; y: number } | null>(null);
+    const [libraryOpen, setLibraryOpen] = useState(false);
+    const savedRangeRef = useRef<Range | null>(null);
     const { preview: imagePreview, openImage } = useImagePreview();
     const previewRevision = useSyncExternalStore(subscribeImagePreviews, getImagePreviewRevision);
     const currentReferences = useRef(references);
@@ -136,6 +140,36 @@ export function CanvasPromptChipInput({ value, references, onChange, onSubmit, c
         emit(serializeEditor(editor));
     };
 
+    useEffect(() => {
+        if (!injectMenu) return;
+        const close = (event: globalThis.PointerEvent) => { if (!(event.target instanceof HTMLElement) || !event.target.closest("[data-prompt-inject-menu]")) setInjectMenu(null); };
+        window.addEventListener("pointerdown", close, true);
+        return () => window.removeEventListener("pointerdown", close, true);
+    }, [injectMenu]);
+
+    const insertPromptText = (text: string) => {
+        const editor = editorRef.current;
+        if (!editor) return;
+        editor.focus();
+        const selection = window.getSelection();
+        let range = savedRangeRef.current;
+        if (!range || !editor.contains(range.startContainer)) {
+            range = document.createRange();
+            range.selectNodeContents(editor);
+            range.collapse(false);
+        }
+        range.deleteContents();
+        const textNode = document.createTextNode(text);
+        range.insertNode(textNode);
+        range.setStartAfter(textNode);
+        range.collapse(true);
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        savedRangeRef.current = range.cloneRange();
+        closeMention();
+        emit(serializeEditor(editor));
+    };
+
     const showPlaceholder = !value.trim();
 
     return (
@@ -201,7 +235,21 @@ export function CanvasPromptChipInput({ value, references, onChange, onSubmit, c
                     requestAnimationFrame(syncMention);
                 }}
                 onBlur={() => window.setTimeout(closeMention, 120)}
+                onContextMenu={(event: MouseEvent<HTMLDivElement>) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const selection = window.getSelection();
+                    if (selection?.rangeCount && selection.anchorNode && editorRef.current?.contains(selection.anchorNode)) savedRangeRef.current = selection.getRangeAt(0).cloneRange();
+                    setInjectMenu({ x: event.clientX, y: event.clientY });
+                }}
             />
+            {injectMenu && typeof document !== "undefined" ? createPortal(
+                <div data-prompt-inject-menu className="fixed z-[1400] min-w-36 rounded-lg border bg-(--workbench-elevated-panel) p-1 text-sm text-(--workbench-elevated-text) shadow-lg" style={{ left: Math.min(injectMenu.x, window.innerWidth - 160), top: Math.min(injectMenu.y, window.innerHeight - 60) }} onMouseDown={(event) => event.stopPropagation()}>
+                    <button type="button" className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent" onClick={() => { setInjectMenu(null); setLibraryOpen(true); }}>提示词注入</button>
+                </div>,
+                document.body,
+            ) : null}
+            <CanvasPromptLibraryDialog open={libraryOpen} onClose={() => setLibraryOpen(false)} onSelect={insertPromptText} />
             {mention && candidates.length ? (
                 <MentionMenu container={editorRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body} rect={mention.rect} references={candidates} activeIndex={Math.min(activeIndex, candidates.length - 1)} theme={theme} onSelect={insertReference} />
             ) : null}

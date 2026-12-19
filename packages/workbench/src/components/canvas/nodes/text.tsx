@@ -20,8 +20,12 @@ export function TextContent({ ctx }: CanvasNodeContentProps) {
     const primary = texts.find((text) => text.id === primaryId);
     const content = primary?.content || node.metadata?.content || "";
     const fontSize = node.metadata?.fontSize || 14;
-    const textStyle: CSSProperties = { fontSize, lineHeight: `${Math.round(fontSize * 1.65)}px`, color: theme.node.text, boxSizing: "border-box" };
-    const padding = texts.length > 1 ? "px-4 pb-4 pt-14" : "p-4";
+    const titleWindow = Boolean(node.metadata?.titleWindow);
+    const fallbackColor = theme.node.text.match(/#[0-9a-f]{3,8}\b/i)?.[0] || "#f5f5f4";
+    const titleColor = node.metadata?.titleColor || theme.node.text;
+    const textStyle: CSSProperties = { fontSize, lineHeight: `${Math.round(fontSize * (titleWindow ? 1.35 : 1.65))}px`, color: titleWindow ? titleColor : theme.node.text, boxSizing: "border-box", ...(titleWindow ? { fontWeight: 700, textAlign: "center" } : {}) };
+    const padding = texts.length > 1 ? "px-4 pb-4 pt-14" : titleWindow ? "px-5 pb-5 pt-12" : "p-4";
+    const fontClass = titleWindow ? "font-sans" : "font-mono";
     const references = buildNodeMentionReferences(node, ctx.getNodes(), ctx.getConnections(), ctx.scope);
 
     useEffect(() => {
@@ -40,6 +44,10 @@ export function TextContent({ ctx }: CanvasNodeContentProps) {
         void ctx.commands.execute(nodeSetTextContent, { nodeId: node.id, content }, { scope: ctx.scope }).catch((error) => { if (!ctx.scope.signal.aborted) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
     };
 
+    const updateTitleMetadata = (metadata: { fontSize?: number; titleColor?: string }) => {
+        void ctx.commands.execute(canvasApply, { ops: [{ type: "update_node", id: node.id, metadata }] }, { scope: ctx.scope }).catch((error) => { if (!ctx.scope.signal.aborted) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
+    };
+
     const selectPrimary = (textId: string) => {
         const text = ctx.getNode(node.id)?.metadata?.texts?.find((item) => item.id === textId);
         if (!text?.content) return;
@@ -56,15 +64,19 @@ export function TextContent({ ctx }: CanvasNodeContentProps) {
 
     return <CanvasNodeBatchFrame batchCount={texts.length} expanded={expanded}>
         {expanded ? texts.filter((text) => text.id !== primaryId).map((text, index) => <ExpandedTextCard key={text.id} ctx={ctx} text={text} index={index} onSetPrimary={() => selectPrimary(text.id)} />) : null}
-        <div className="flex h-full w-full flex-col overflow-hidden rounded-3xl" onDoubleClick={(event) => { event.stopPropagation(); setEditing(true); }}>
+        <div className="relative flex h-full w-full flex-col overflow-hidden rounded-3xl" onDoubleClick={(event) => { event.stopPropagation(); setEditing(true); }}>
+            {titleWindow && !editing ? <div className="absolute right-2.5 top-2.5 z-30 flex items-center gap-1 rounded-full border px-2 py-1 text-xs shadow-sm" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+                <input key={`${node.id}-size-${fontSize}`} aria-label="标题字号" title="标题字号（10–160）" type="number" min={10} max={160} defaultValue={fontSize} className="w-11 bg-transparent text-center outline-none" onBlur={(event) => { const next = Number(event.target.value); if (Number.isFinite(next)) updateTitleMetadata({ fontSize: Math.min(160, Math.max(10, Math.round(next))) }); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
+                <input aria-label="标题颜色" title="标题颜色" type="color" value={node.metadata?.titleColor || fallbackColor} onChange={(event) => updateTitleMetadata({ titleColor: event.target.value })} className="size-5 cursor-pointer border-0 bg-transparent p-0" />
+            </div> : null}
             {editing ? <CanvasResourceMentionTextarea
                 ref={textarea}
-                className={`thin-scrollbar m-0 block h-full w-full resize-none appearance-none overflow-y-auto whitespace-pre-wrap break-words border-none bg-transparent font-mono outline-none select-text ${padding}`}
+                className={`thin-scrollbar m-0 block h-full w-full resize-none appearance-none overflow-y-auto whitespace-pre-wrap break-words border-none bg-transparent outline-none select-text ${fontClass} ${padding}`}
                 style={textStyle} value={content} references={references} highlightLabels={false} onChange={update}
                 onBlur={() => setEditing(false)} onKeyDown={(event) => { if (event.key === "Escape") setEditing(false); }}
                 onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}
-            /> : content ? <div className={`thin-scrollbar block h-full w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent font-mono ${padding}`} style={textStyle} onWheel={(event) => event.stopPropagation()}>{content}</div>
-                : primary ? <TextSlotStatus ctx={ctx} text={primary} /> : <div className="p-4 font-mono" style={{ color: theme.node.placeholder }}>双击编辑文字</div>}
+            /> : content ? <div className={`thin-scrollbar block h-full w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent ${fontClass} ${padding}`} style={textStyle} onWheel={(event) => event.stopPropagation()}>{content}</div>
+                : primary ? <TextSlotStatus ctx={ctx} text={primary} /> : <div className={`${padding} ${fontClass}`} style={{ ...textStyle, color: theme.node.placeholder }}>{titleWindow ? "双击编辑标题" : "双击编辑文字"}</div>}
         </div>
         {texts.length > 1 ? <button
             type="button" className="absolute right-2.5 top-2.5 z-30 flex h-8 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-semibold shadow-[0_6px_18px_rgba(28,25,23,.12)] backdrop-blur-md transition hover:scale-[1.02]"
