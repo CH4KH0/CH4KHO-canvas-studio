@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
-import { Ellipsis, LayoutGrid, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { BookMarked, Ellipsis, LayoutGrid, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import type { PluginLayoutProps } from "@infinite-canvas/plugin-sdk";
 import { Dialog, DropdownMenu } from "radix-ui";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -12,6 +12,7 @@ import type { CreateSession } from "@workbench/services/create/logs";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useCreateSessionStore } from "@workbench/stores/use-create-session-store";
+import { CanvasPromptLibraryDialog } from "@workbench/components/canvas/canvas-prompt-library-dialog";
 
 const RECENT_LIMIT = 5;
 const SIDEBAR_MOTION_MS = 260;
@@ -31,6 +32,7 @@ export function AppSidebar({ items, brand, collapsed = false, onToggle }: Pick<P
     const [renameTarget, setRenameTarget] = useState<CreateSession | null>(null);
     const [renameTitle, setRenameTitle] = useState("");
     const [deleteTarget, setDeleteTarget] = useState<CreateSession | null>(null);
+    const [libraryOpen, setLibraryOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     // 收起时先让宽度动画走完再切换成图标布局，避免文字和图标提前跳位。
     const [folded, setFolded] = useState(collapsed);
@@ -98,6 +100,13 @@ export function AppSidebar({ items, brand, collapsed = false, onToggle }: Pick<P
                     item.active && "bg-foreground/[0.07] font-medium text-foreground")}>
                 {item.label}
             </Link>)}
+            <button type="button" onClick={() => setLibraryOpen(true)} aria-label={folded ? "提示词库" : undefined} title={folded ? "提示词库" : undefined}
+                className={cn("flex h-10 w-full min-w-0 items-center overflow-hidden rounded-lg text-sm text-muted-foreground transition-colors duration-200 hover:bg-foreground/[0.045] hover:text-foreground [&>span]:min-w-0 [&>span]:truncate [&>span]:transition-opacity [&>span]:duration-150 [&_svg]:size-4",
+                    folded ? "justify-center px-0" : "gap-2.5 px-3",
+                    collapsed ? "[&>span]:w-0 [&>span]:opacity-0" : "[&>span]:opacity-100 [&>span]:delay-100")}>
+                <BookMarked className="size-4 shrink-0" />
+                <span>提示词库</span>
+            </button>
         </nav>
         <div className={cn("thin-scrollbar mt-1 min-h-0 w-[220px] flex-1 overflow-y-auto px-2 pb-3 transition-opacity", collapsed ? "invisible pointer-events-none opacity-0" : "visible opacity-100 duration-150 delay-100")}
             inert={collapsed} aria-hidden={collapsed || undefined}>
@@ -136,6 +145,7 @@ export function AppSidebar({ items, brand, collapsed = false, onToggle }: Pick<P
         </div>
         {folded ? <div className="flex shrink-0 justify-center pb-3"><button type="button" onClick={onToggle} aria-label="展开侧栏" title="展开侧栏" className="grid size-8 place-items-center rounded-md text-muted-foreground cursor-pointer transition hover:text-foreground"><PanelLeftOpen className="size-4" /></button></div> : null}
     </motion.aside>
+    <CanvasPromptLibraryDialog open={libraryOpen} onClose={() => setLibraryOpen(false)} />
     <Dialog.Root open={Boolean(renameTarget)} onOpenChange={(open) => { if (!open && !busy) setRenameTarget(null); }}>
         <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-[1100] bg-black/45" />
