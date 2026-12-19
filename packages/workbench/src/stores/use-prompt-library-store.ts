@@ -3,11 +3,12 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { appStateStorage } from "@workbench/services/storage/persist";
+import { promptLibraryPackGroups } from "./prompt-library-pack";
 
 export type PromptLibraryPrompt = { id: string; title: string; content: string; image?: string };
 export type PromptLibraryGroup = { id: string; name: string; parentId?: string | null; prompts: PromptLibraryPrompt[] };
 
-const defaultGroups = (): PromptLibraryGroup[] => [
+const baseDefaultGroups = (): PromptLibraryGroup[] => [
     { id: "style-photo", name: "摄影写实", parentId: null, prompts: [
         { id: "photo-film", title: "胶片人像", content: "胶片质感人像摄影，柔和的自然光，细腻的皮肤纹理，浅景深，复古色调，35mm 胶片颗粒感，真实自然的表情。" },
         { id: "photo-street", title: "街头抓拍", content: "城市街头纪实抓拍，侧逆光，动态构图，轻微运动模糊，高对比度，电影感调色，真实生活气息。" },
@@ -41,6 +42,8 @@ const defaultGroups = (): PromptLibraryGroup[] => [
         { id: "scifi-mecha", title: "未来机甲", content: "硬核科幻机甲设计，复杂的机械结构，金属磨损质感，冷峻的工业灯光，全身像，精细的细节刻画。" },
     ] },
 ];
+
+const defaultGroups = (): PromptLibraryGroup[] => [...baseDefaultGroups(), ...promptLibraryPackGroups];
 
 export type PromptLibraryDropPosition = "before" | "after" | "inside";
 
@@ -121,6 +124,18 @@ export const usePromptLibraryStore = create<PromptLibraryStore>()(
             }) } : group)) })),
             removePrompt: (groupId, promptId) => set((state) => ({ groups: state.groups.map((group) => (group.id === groupId ? { ...group, prompts: group.prompts.filter((prompt) => prompt.id !== promptId) } : group)) })),
         }),
-        { name: "infinite-canvas-v1:prompt_library_store", version: 1, storage: createJSONStorage(() => appStateStorage), partialize: (state) => ({ groups: state.groups }) },
+        {
+            name: "infinite-canvas-v1:prompt_library_store",
+            version: 2,
+            storage: createJSONStorage(() => appStateStorage),
+            partialize: (state) => ({ groups: state.groups }),
+            migrate: (persisted) => {
+                const state = persisted as { groups?: PromptLibraryGroup[] } | undefined;
+                const groups = state?.groups ?? [];
+                const existing = new Set(groups.map((group) => group.id));
+                const additions = promptLibraryPackGroups.filter((group) => !existing.has(group.id));
+                return { ...(state ?? {}), groups: [...groups, ...additions] };
+            },
+        },
     ),
 );
