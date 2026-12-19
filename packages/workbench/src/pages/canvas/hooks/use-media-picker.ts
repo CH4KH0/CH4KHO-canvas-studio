@@ -1,11 +1,12 @@
 import { useLayoutEffect } from "react";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { canvasImportMedia } from "@infinite-canvas/plugin-sdk/builtin";
-import type { Position } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { canvasApply, canvasImportMedia } from "@infinite-canvas/plugin-sdk/builtin";
+import { CanvasNodeType, type Position } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { getPluginErrorMessage, PluginError } from "@infinite-canvas/shared/plugins";
 import type { CommandContext } from "@infinite-canvas/plugin-sdk";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
+import { nanoid } from "nanoid";
 import type { CanvasSession } from "@workbench/lib/canvas/canvas-session";
 import { executeCommand } from "@workbench/lib/plugins/commands";
 import { bindHostActions } from "@workbench/lib/canvas/host-actions";
@@ -82,8 +83,15 @@ export function registerMediaPicker(session: CanvasSession, reportError: (messag
         nodeSelectLocalReference: ({ nodeId }, context) => {
             const release = pickFiles(session, context, state, { nodeId, multiple: false, accept: "image/*" }, (files, scope, signal) => {
                 const before = session.getSnapshot().nodes;
-                void executeCommand(canvasImportMedia, { sourceNodeId: nodeId, files: [files[0]] }, { scope, session }).then((snapshot) => {
-                    if (!signal.aborted) registerChangedCanvasAssets(before, snapshot.nodes);
+                const anchor = before.find((node) => node.id === nodeId);
+                const position = anchor ? { x: anchor.position.x + anchor.width + 32, y: anchor.position.y } : getPosition();
+                void executeCommand(canvasImportMedia, { position, files: [files[0]] }, { scope, session }).then(async (snapshot) => {
+                    if (signal.aborted) return;
+                    registerChangedCanvasAssets(before, snapshot.nodes);
+                    const added = snapshot.nodes.find((node) => !before.some((item) => item.id === node.id) && node.type === CanvasNodeType.Image);
+                    if (added) {
+                        await executeCommand(canvasApply, { ops: [{ type: "connect_nodes", connection: { id: nanoid(), fromNodeId: added.id, toNodeId: nodeId } }] }, { scope, session });
+                    }
                 }).catch((error) => {
                     if (!signal.aborted) {
                         console.error("[canvas] local reference import", nodeId, error);

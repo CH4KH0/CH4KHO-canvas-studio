@@ -1,6 +1,6 @@
 # CH4KHO-canvas 画布
 
-当前版本：v1.1.2（版本记录见 [CHANGELOG.md](CHANGELOG.md)，自定义功能总览见 [CH4KHO-UPDATES.md](CH4KHO-UPDATES.md)）
+当前版本：v1.1.3（版本记录见 [CHANGELOG.md](CHANGELOG.md)，自定义功能总览见 [CH4KHO-UPDATES.md](CH4KHO-UPDATES.md)）
 
 面向 AI 图片创作的本地无限画布工作台。画布编排、AI 生图、参考图编辑、对话助手、提示词库、素材沉淀与在线素材浏览都在同一个界面里完成。
 

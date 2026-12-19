@@ -110,9 +110,9 @@
   - `packages/workbench/src/components/canvas/canvas-node-reference-bar.tsx`（`+` 按钮改为 `DropdownMenu`，两个菜单项分别写明「从画布选择参考节点」「从本地硬盘选择图片」）
   - `packages/workbench/src/components/canvas/canvas-node-prompt-panel.tsx`（两处 `CanvasNodeReferenceBar` 传入 `onSelectLocalFile`，放大编辑模式先关弹窗再选）
   - `packages/workbench/src/lib/canvas/host-actions.ts`（`HostActionMap` 新增 `nodeSelectLocalReference`）
-  - `packages/workbench/src/pages/canvas/hooks/use-media-picker.ts`（抽出 `pickFiles`，本地参考用 `multiple: false` + `accept: "image/*"`，选中后 `canvasImportMedia({ sourceNodeId: nodeId, files: [file] })` 直接连线成参考节点）
+  - `packages/workbench/src/pages/canvas/hooks/use-media-picker.ts`（抽出 `pickFiles`，本地参考用 `multiple: false` + `accept: "image/*"`，选中后 `canvasImportMedia({ position, files })` 导入图片，再用 `canvasApply` 建立「新图片 → 当前节点」的连线）
 - 重放：官方更新后按上述四个文件合并；`pickFiles` 是新增公共函数，替换原有 `canvasOpenMediaPicker` 里的文件选择逻辑，本地参考复用同一函数，保证一次点击只走一条路径。
-- 说明：原「+」直接进画布选择模式，无法选本地图片。现在先弹来源菜单，两项文字明确区分来源；本地项只弹一次系统文件框且只能选一张，导入后自动作为参考节点连到当前提示词节点。
+- 说明：原「+」直接进画布选择模式，无法选本地图片。现在先弹来源菜单，两项文字明确区分来源；本地项只弹一次系统文件框且只能选一张，导入后自动作为**上游**参考节点连到当前提示词节点，因此既出现在参考栏，也能在输入框用 `@` 提及。方向必须是「图片 → 当前节点」（`fromNodeId: added.id, toNodeId: nodeId`）：@ 列表只认入边（`canvas-resource-references.ts` 的 `toNodeId === nodeId`），早期用 `sourceNodeId` 建立的是出边，导致本地图片不进 @ 列表，此问题已修正。
 - 提交：随本次修复提交。
 
 ## 数据安全边界
