@@ -60,6 +60,7 @@ export function CanvasNodePromptPanel({ ctx, mode, onImageSettingsOpenChange }: 
         const next = applyNodeConfigPatch(structuredClone(current) as CanvasNodeData, patch);
         const size = next.width !== current.width || next.height !== current.height ? { width: next.width, height: next.height, position: next.position } : undefined;
         void ctx.commands.execute(canvasApply, { ops: [{ type: "update_node", id: nodeId, metadata: patch, patch: size }] }, { scope: ctx.scope }).catch(report);
+        rememberLastGenerationConfig(mode, patch);
     };
     const onStartReferenceSelection = (nodeId: string) => { void hostActions.nodeSelectReferences({ nodeId }, ctx.scope.signal).catch(report); };
     const onSelectLocalReference = (nodeId: string) => { void hostActions.nodeSelectLocalReference({ nodeId }, ctx.scope.signal).catch(report); };
@@ -223,4 +224,27 @@ function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {
     if (key === "audioFormat") return { audioFormat: value };
     if (key === "audioSpeed") return { audioSpeed: value };
     return { audioInstructions: value };
+}
+
+/** 把当前节点选择的模型与生成选项同步到全局配置，之后新建的节点继承上次选择，不再每次初始化。 */
+function rememberLastGenerationConfig(mode: CanvasNodeGenerationMode, patch: Partial<CanvasNodeData["metadata"]>) {
+    const update = useConfigStore.getState().updateConfig;
+    if (patch.model) {
+        const modelKey = mode === "image" ? "imageModel" : mode === "video" ? "videoModel" : mode === "audio" ? "audioModel" : "textModel";
+        update(modelKey, patch.model);
+    }
+    if (patch.quality) update("quality", patch.quality);
+    if (patch.size) update(mode === "video" ? "videoSize" : "size", patch.size);
+    if (patch.count !== undefined) update(mode === "image" ? "canvasImageCount" : "count", String(patch.count));
+    if (patch.format) update("format", patch.format);
+    if (patch.background !== undefined) update("background", patch.background);
+    if (patch.seconds) update("videoSeconds", patch.seconds);
+    if (patch.generateAudio) update("videoGenerateAudio", patch.generateAudio);
+    if (patch.watermark) update("videoWatermark", patch.watermark);
+    if (patch.videoMode) update("videoMode", patch.videoMode);
+    if (patch.audioVoice) update("audioVoice", patch.audioVoice);
+    if (patch.audioFormat) update("audioFormat", patch.audioFormat);
+    if (patch.audioSpeed) update("audioSpeed", patch.audioSpeed);
+    if (patch.audioInstructions !== undefined) update("audioInstructions", patch.audioInstructions);
+    if (patch.reasoningEffort) update("reasoningEffort", patch.reasoningEffort);
 }
