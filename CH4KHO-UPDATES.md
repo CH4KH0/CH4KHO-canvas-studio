@@ -113,6 +113,10 @@ README、CHANGELOG 与文档站内容按本分支实际情况重写，去掉原 
 
 此前依赖 `navigator.clipboard.read()`，需要 `clipboard-read` 权限且页面必须处于焦点，权限被拒时抛 `NotAllowedError`，界面只显示「插件操作未完成」。改为监听原生 `paste` 事件，直接从 `DataTransfer` 取图片和文本，无需权限；输入框或可编辑区域内粘贴仍走浏览器原生行为，画布内复制节点再粘贴仍复制节点。
 
+### 提示词库本地保存持久化
+
+本地服务模式下，提示词库等全局状态通过 `appStateStorage` 写入 `state` 集合，但此前只映射了素材库和调用脚本两个 key，提示词库的 key 未映射，落到 `undefined` 集合触发 `STORAGE_INVALID`，保存被静默吞掉并弹出「暂时无法保存或读取」错误框，刷新后丢失。改为未映射的 key 统一回退到 `state` 集合按原键保存，提示词与分组写入后立即落盘、刷新后保留。
+
 ## 数据安全边界
 
 - 项目数据、API Key、生成图片只保存在本机：workspace 目录、浏览器 localforage、本地模型配置。
@@ -122,6 +126,6 @@ README、CHANGELOG 与文档站内容按本分支实际情况重写，去掉原 
 
 ## 版本与仓库
 
-- 当前版本：v1.1.9
+- 当前版本：v1.2.0
 - 独立仓库：https://github.com/CH4KH0/CH4KHO-canvas-studio
 - 原作者项目：https://github.com/basketikun/infinite-canvas

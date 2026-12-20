@@ -115,16 +115,27 @@ export function createHttpStorage(): StorageAdapter {
         return result;
     }
     const stateCollections: Record<string, string> = { [assetLibraryKey]: "library", "infinite-canvas:call_scripts": "scripts" };
+    // 未显式映射的 state key（提示词库、配置等）回退到 state 集合，用原 key 保存；
+    // 否则会落到 undefined 集合触发 STORAGE_INVALID，导致保存被吞掉、刷新后丢失。
+    const stateEntry = (key: string) => {
+        const mapped = stateCollections[key];
+        return { collectionName: mapped ?? "state", storageKey: mapped ? "state" : key };
+    };
     const state: StorageCollection = {
         async getItem<T>(key: string) {
-            const value = await collection(stateCollections[key]).getItem("state");
+            const { collectionName, storageKey } = stateEntry(key);
+            const value = await collection(collectionName).getItem(storageKey);
             return value === null ? null : JSON.stringify(value) as T;
         },
         async setItem<T>(key: string, value: T) {
-            await collection(stateCollections[key]).setItem("state", JSON.parse(value as string));
+            const { collectionName, storageKey } = stateEntry(key);
+            await collection(collectionName).setItem(storageKey, JSON.parse(value as string));
             return value;
         },
-        async removeItem(key) { await collection(stateCollections[key]).removeItem("state"); },
+        async removeItem(key) {
+            const { collectionName, storageKey } = stateEntry(key);
+            await collection(collectionName).removeItem(storageKey);
+        },
         async clear() { for (const name of Object.values(stateCollections)) await collection(name).clear(); },
         async iterate<T, R>(iterator: (value: T, key: string, index: number) => R) {
             let index = 0;
