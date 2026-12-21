@@ -174,7 +174,7 @@ return text;`),
     {
         id: "openai-video",
         name: "Videos 协议视频",
-        description: "POST /v1/videos\n文生 / 单张参考图；查询与下载：/{id}、/{id}/content。",
+        description: "POST /v1/videos\n文生 / 首尾帧 / 多图与音视频参考（JSON 扩展字段）；查询与下载：/{id}、/{id}/content。",
         logo: "/icons/openai.svg",
         invertInDark: true,
         capability: "video",
@@ -202,7 +202,8 @@ if (taskId) {
         state.result_url ||
         state.url ||
         state.content?.video_url ||
-        state.content?.url;
+        state.content?.url ||
+        state.output?.[0]?.url;
     if (url) {
         return {
             status: "completed",
@@ -219,9 +220,46 @@ if (taskId) {
     }
     return { status: "pending" };
 }
-// 标准 Videos 仅上传一个 input_reference 文件；多素材请选对应协议。
-if (images.length > 1 || videos.length || audios.length) {
-    throw new Error("SCRIPT_VIDEO_REFERENCES_UNSUPPORTED");
+const { mode, seconds, resolution, ratio, generateAudio } = options;
+async function mediaUrl(source) {
+    return /^https?:\/\//i.test(source) ? source : await utils.toDataUrl(source);
+}
+// 单图首帧沿用标准表单；参考模式或多素材使用 JSON 扩展字段（reference_images / reference_videos / reference_audios）。
+if (mode === "reference" || images.length > 1 || videos.length || audios.length) {
+    const body = {
+        model,
+        prompt,
+    };
+    const duration = Number(seconds);
+    if (Number.isFinite(duration) && duration > 0) {
+        body.duration = duration;
+    } else if (seconds) {
+        body.seconds = seconds;
+    }
+    if (resolution) {
+        body.resolution = resolution;
+    }
+    if (ratio && ratio !== "auto") {
+        body.aspect_ratio = ratio;
+    }
+    if (typeof generateAudio === "boolean") {
+        body.generate_audio = generateAudio;
+    }
+    if (images.length) {
+        body.reference_images = await Promise.all(images.map(async (source, index) => {
+            const url = await mediaUrl(source);
+            if (mode !== "frames") return { url };
+            return { url, role: index === 0 ? "first_frame" : index === 1 ? "last_frame" : "reference" };
+        }));
+    }
+    if (videos.length) {
+        body.reference_videos = await Promise.all(videos.map(mediaUrl));
+    }
+    if (audios.length) {
+        body.reference_audios = await Promise.all(audios.map(mediaUrl));
+    }
+    const created = unwrap(await utils.http.post("/videos", body));
+    return { id: created.id };
 }
 const form = new FormData();
 form.set("model", model);

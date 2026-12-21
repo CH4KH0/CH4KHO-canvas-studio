@@ -126,6 +126,6 @@ README、CHANGELOG 与文档站内容按本分支实际情况重写，去掉原 
 
 ## 版本与仓库
 
-- 当前版本：v1.2.0
+- 当前版本：v1.2.1
 - 独立仓库：https://github.com/CH4KH0/CH4KHO-canvas-studio
 - 原作者项目：https://github.com/basketikun/infinite-canvas

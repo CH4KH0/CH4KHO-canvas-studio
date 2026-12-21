@@ -59,7 +59,7 @@ export default function CreatePage() {
     const promptParam = searchParams.get("prompt");
     const runParam = searchParams.get("run");
     const appliedPrompt = useRef<string | null>(null);
-    const [referenceFilesReady, setReferenceFilesReady] = useState(true);
+    const [draftReady, setDraftReady] = useState(false);
     const [promptDialogOpen, setPromptDialogOpen] = useState(false);
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
     const [historyOpen, setHistoryOpen] = useState(false);
@@ -105,13 +105,11 @@ export default function CreatePage() {
 
     useEffect(() => {
         const pending = takeCreateDraft();
-        if (!pending) return;
-        if (pending.type) setType(pending.type);
-        if (!pending.files.length) return;
-        setReferenceFilesReady(false);
-        void addReferenceFiles(pending.files, pageAbort()).finally(() => {
-            if (!pageAbort().aborted) setReferenceFilesReady(true);
-        });
+        if (pending) {
+            if (pending.type) setType(pending.type);
+            if (pending.references.length) setReferences(pending.references);
+        }
+        setDraftReady(true);
         // 首页带入的参考图只消费一次。
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -280,7 +278,7 @@ export default function CreatePage() {
 
     const autoRun = useRef(false);
     useEffect(() => {
-        if (!runParam || autoRun.current || !loaded || !agent.ready || !prompt || !referenceFilesReady) return;
+        if (!runParam || autoRun.current || !loaded || !agent.ready || !prompt || !draftReady) return;
         autoRun.current = true;
         const next = new URLSearchParams(searchParams);
         next.delete("run");
@@ -288,7 +286,7 @@ export default function CreatePage() {
         generate();
         // 首页发送后直接提交，只执行一次。
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [runParam, loaded, agent.ready, prompt, referenceFilesReady]);
+    }, [runParam, loaded, agent.ready, prompt, draftReady]);
 
     const saveImage = async (log: ImageLog, image: StoredOutputImage) => {
         try {
@@ -518,4 +516,3 @@ export default function CreatePage() {
         </main>
     );
 }
-

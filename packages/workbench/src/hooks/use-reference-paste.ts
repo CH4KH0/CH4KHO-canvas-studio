@@ -9,14 +9,19 @@ export function useReferencePaste(addFiles: (files: File[]) => void, pasteImage:
         const onPaste = (event: ClipboardEvent) => {
             const data = event.clipboardData;
             if (!data) return;
-            const files = Array.from(data.files).filter((file) => file.type.startsWith("image/"));
+            const fromItems = Array.from(data.items || [])
+                .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+                .map((item) => item.getAsFile())
+                .filter((file): file is File => Boolean(file));
+            const files = fromItems.length ? fromItems : Array.from(data.files).filter((file) => file.type.startsWith("image/"));
             if (files.length) {
                 event.preventDefault();
                 handlers.current.addFiles(files);
                 return;
             }
             // 系统截图只提供位图时粘贴事件拿不到文件，改用异步剪贴板读取。
-            if (data.types.includes("text/plain") || data.types.includes("text/html")) return;
+            const hasImageType = data.types.some((type) => type.startsWith("image/"));
+            if (!hasImageType && (data.types.includes("text/plain") || data.types.includes("text/html"))) return;
             event.preventDefault();
             handlers.current.pasteImage();
         };

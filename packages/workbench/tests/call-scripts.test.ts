@@ -486,7 +486,6 @@ const videoFixtures: VideoFixture[] = [
         completed: { id: "task-1", status: "completed", progress: 100 },
         downloads: [{ method: "get", url: root + "/v1/videos/task-1/content", headers: bearer, responseType: "blob", response: videoBlob }],
         result: videoBlob,
-        ...(id === "openai-video" ? { invalid: { videos: [videoUrl] } } : {}),
     })),
     {
         id: "gemini-video",
@@ -707,6 +706,45 @@ for (const video of videoFixtures) {
             },
             ...(video.invalid ? [{ name: "拒绝不支持的参考素材", input: video.invalid, steps: [], error: /SCRIPT_/ }] : []),
         ],
+    });
+}
+
+const openaiVideo = fixtures.find((fixture) => fixture.id === "openai-video")!;
+const openaiVideoJSONCases = [
+    {
+        name: "单图参考模式使用 reference_images",
+        input: { images: [imageUrl], options: { mode: "reference" } },
+        data: { reference_images: [{ url: imageUrl }] },
+    },
+    {
+        name: "多图参考保留顺序并转换本地素材",
+        input: { images: [imageUrl, "blob:image"], options: { mode: "reference", seconds: "5", resolution: "720p", ratio: "4:3" } },
+        data: { duration: 5, resolution: "720p", aspect_ratio: "4:3", reference_images: [{ url: imageUrl }, { url: imageData }] },
+    },
+    {
+        name: "首尾帧使用角色字段",
+        input: { images: [imageUrl, lastImageUrl], options: { mode: "frames" } },
+        data: { reference_images: [{ url: imageUrl, role: "first_frame" }, { url: lastImageUrl, role: "last_frame" }] },
+    },
+    {
+        name: "视频与音频参考提交 JSON 数组",
+        input: { videos: ["blob:video"], audios: ["blob:audio"] },
+        data: { reference_videos: [videoData], reference_audios: [audioData] },
+    },
+];
+for (const sample of openaiVideoJSONCases) {
+    openaiVideo.cases.push({
+        name: sample.name,
+        input: sample.input,
+        steps: [{
+            method: "post", url: root + "/v1/videos", headers: bearer,
+            data: {
+                model: "test-model", prompt: "测试提示词", duration: 6, resolution: "720p",
+                aspect_ratio: "16:9", generate_audio: true, ...sample.data,
+            },
+            response: { id: "task-1", object: "video", status: "queued" },
+        }],
+        result: { id: "task-1" },
     });
 }
 
