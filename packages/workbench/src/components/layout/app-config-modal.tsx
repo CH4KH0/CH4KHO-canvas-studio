@@ -1,4 +1,4 @@
-import { Bot, CircleAlert, Download, HardDrive, MessageSquareText, Network, Palette, Pencil, Puzzle, Server, Settings2, SlidersHorizontal, Upload, X } from "lucide-react";
+import { Bot, CircleAlert, Download, FolderOpen, HardDrive, MessageSquareText, Network, Palette, Pencil, Puzzle, Server, Settings2, SlidersHorizontal, Upload, X } from "lucide-react";
 import { Dialog, Tabs } from "radix-ui";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -22,6 +22,7 @@ import { ConfigObjectStorage } from "./config-object-storage";
 import { ConfigPlugins } from "./config-plugins";
 import { ConfigPreferences } from "./config-preferences";
 import { ConfigPromptSources } from "./config-prompt-sources";
+import { ConfigAssetDirectories } from "./config-asset-directories";
 import styles from "./app-config-modal.module.css";
 
 type SettingsTab = { id: string; title: string; icon: ReactNode; page?: boolean; hidden?: boolean; Content: (props: { signal: AbortSignal }) => ReactNode };
@@ -34,6 +35,7 @@ const allTabs: SettingsTab[] = [
     { id: "builtin:object-storage", title: "对象存储", icon: <Server className="size-[18px]" />, Content: ConfigObjectStorage },
     { id: "builtin:preferences", title: "偏好设置", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
     { id: "builtin:prompt-sources", title: "提示词来源", icon: <MessageSquareText className="size-[18px]" />, Content: ConfigPromptSources },
+    { id: "builtin:asset-directories", title: "素材目录", icon: <FolderOpen className="size-[18px]" />, hidden: network.kind !== "server", Content: ConfigAssetDirectories },
     { id: "builtin:local-storage", title: "本地存储", icon: <HardDrive className="size-[18px]" />, Content: ConfigLocalStorage },
 ].filter((tab) => !tab.hidden);
 
@@ -172,4 +174,3 @@ export function AppConfigModal({ noticeOpen }: { noticeOpen: boolean }) {
         </Dialog.Portal>
     </Dialog.Root>;
 }
-

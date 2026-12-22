@@ -10,18 +10,23 @@ export const syncConnectionConfigSchema = z.object({
 }).strict();
 export type SyncConnectionConfig = z.infer<typeof syncConnectionConfigSchema>;
 const connections = z.record(syncTransportIdSchema, z.record(packageName, syncConnectionConfigSchema));
-export const workspaceConfigSchema = z.object({ syncConnections: connections, objectStorage: objectStorageConfigSchema }).strict();
+export const assetDirectoriesSchema = z.object({ image: z.string(), video: z.string(), audio: z.string() }).strict();
+export type AssetDirectories = z.infer<typeof assetDirectoriesSchema>;
+const defaultAssetDirectories: AssetDirectories = { image: "", video: "", audio: "" };
+export const workspaceConfigSchema = z.object({ syncConnections: connections, objectStorage: objectStorageConfigSchema, assetDirectories: assetDirectoriesSchema }).strict();
 export type WorkspaceConfig = z.infer<typeof workspaceConfigSchema>;
 export const defaultWorkspaceConfig: WorkspaceConfig = {
     syncConnections: {},
     objectStorage: { endpoint: "", region: "", bucket: "", accessKeyId: "", secretAccessKey: "", publicBaseUrl: "", forcePathStyle: true },
+    assetDirectories: defaultAssetDirectories,
 };
 
 // 对象存储延用其原有物理位置。没有配置过同步传输的工作区只读取该字段。
-export const storedWorkspaceConfigSchema = z.object({ objectStorage: objectStorageConfigSchema, syncConnections: connections.default({}) });
+export const storedWorkspaceConfigSchema = z.object({ objectStorage: objectStorageConfigSchema, syncConnections: connections.default({}), assetDirectories: assetDirectoriesSchema.default(defaultAssetDirectories) });
 
 export const workspaceConfigMutationSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("objectStorage"), config: objectStorageConfigSchema }).strict(),
+    z.object({ kind: z.literal("assetDirectories"), config: assetDirectoriesSchema }).strict(),
     z.object({ kind: z.literal("connection"), id: syncTransportIdSchema, packageName, config: syncConnectionConfigSchema }).strict(),
     z.object({ kind: z.literal("confirm"), id: syncTransportIdSchema, packageName, expected: syncConnectionConfigSchema, syncedAt: timestamp }).strict(),
 ]);
@@ -34,6 +39,7 @@ export function workspaceConnection(config: WorkspaceConfig, id: string, owner: 
 
 export function applyWorkspaceConfigMutation(current: WorkspaceConfig, change: WorkspaceConfigMutation): WorkspaceConfig | null {
     if (change.kind === "objectStorage") return { ...current, objectStorage: change.config };
+    if (change.kind === "assetDirectories") return { ...current, assetDirectories: change.config };
     const previous = workspaceConnection(current, change.id, change.packageName);
     const config = change.kind === "confirm" ? change.expected : change.config;
     const same = previous && previous.url === config.url && previous.directory === config.directory

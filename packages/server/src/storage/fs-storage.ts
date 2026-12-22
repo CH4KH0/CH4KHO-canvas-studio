@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
-import { mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile, type FileHandle } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { tryLock } from "fs-native-extensions";
 import { pipeline } from "node:stream/promises";
@@ -20,6 +20,7 @@ import { applyAssetEdits, assetLibraryEditsSchema, type AssetLibraryEdits } from
 import { readDiskJson, writeDiskJson } from "./records.js";
 import { pluginSyncStorageKey, pluginSyncStoragePrefix, type PluginSyncDomainSnapshot } from "@infinite-canvas/shared/sync-data";
 import { applyWorkspaceConfigMutation, defaultWorkspaceConfig, storedWorkspaceConfigSchema, type WorkspaceConfigMutation } from "@infinite-canvas/shared/workspace-config";
+import type { StoredAsset } from "@infinite-canvas/shared/sync-records";
 
 const directories: Record<string, string> = {
     projects: "projects", works: "works", library: "library", scripts: "scripts", state: "state", preferences: "preferences",
@@ -345,7 +346,63 @@ export class FsStorage {
         return this.commit(async () => {
             const current = await this.read("library", "state");
             await this.replace("library", { key: "state", value: applyAssetEdits(current?.value ?? null, change.data) }, clientId);
+            for (const asset of change.data.put) await this.exportAsset(asset);
         });
+    }
+
+    private async assetDirectory(kind: "image" | "video" | "audio") {
+        const record = await this.read<{ value: unknown }>("privateConfig", "workspace");
+        const parsed = storedWorkspaceConfigSchema.safeParse(record?.value ?? defaultWorkspaceConfig);
+        const configured = (parsed.success ? parsed.data.assetDirectories[kind] : "").trim();
+        return configured ? path.resolve(this.directory, configured) : path.join(this.directory, "exports", { image: "图片", video: "视频", audio: "音频" }[kind]);
+    }
+
+    private async assetExportTarget(asset: StoredAsset | undefined) {
+        if (!asset || asset.kind === "text" || !asset.data.storageKey) return null;
+        const collection = asset.kind === "image" ? "images" : "media";
+        const key = asset.data.storageKey;
+        const record = await this.read<{ mime: string }>(collection, key);
+        if (!record?.value) return null;
+        const source = this.binaryPath(collection, key, record.value.mime);
+        if (!await stat(source).catch(() => null)) return null;
+        const title = asset.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/, "").trim().slice(0, 80) || { image: "图片", video: "视频", audio: "音频" }[asset.kind];
+        const folder = await this.assetDirectory(asset.kind);
+        return { source, folder, target: path.join(folder, `${title}_${createHash("sha256").update(key).digest("hex").slice(0, 8)}${path.extname(source)}`) };
+    }
+
+    /** 把资产原文件按类别复制到用户目录，便于在资源管理器中直接使用；不移动、不删除内部文件。 */
+    private async exportAsset(asset: StoredAsset | undefined) {
+        try {
+            const plan = await this.assetExportTarget(asset);
+            if (!plan) return;
+            await mkdir(plan.folder, { recursive: true, mode: 0o700 });
+            if (!await stat(plan.target).catch(() => null)) await copyFile(plan.source, plan.target);
+        } catch (error) { logger.error("导出资产文件失败", { title: asset?.title, error }); }
+    }
+
+    async exportAssetLibrary() {
+        const record = await this.read<{ state?: { assets?: StoredAsset[] } }>("library", "state");
+        for (const asset of record?.value?.state?.assets ?? []) await this.exportAsset(asset);
+        return true;
+    }
+
+    async assetExportLocation(kind: "image" | "video" | "audio", storageKey?: string) {
+        if (storageKey) {
+            const record = await this.read<{ state?: { assets?: StoredAsset[] } }>("library", "state");
+            const asset = record?.value?.state?.assets?.find((item) => item.kind !== "text" && item.data.storageKey === storageKey);
+            const plan = await this.assetExportTarget(asset);
+            if (plan) {
+                await this.exportAsset(asset);
+                return { folder: plan.folder, file: await stat(plan.target).then(() => plan.target, () => undefined) };
+            }
+            const collection = kind === "image" ? "images" : "media";
+            const stored = await this.read<{ mime: string }>(collection, storageKey);
+            const source = stored?.value?.mime ? this.binaryPath(collection, storageKey, stored.value.mime) : "";
+            if (source && await stat(source).catch(() => null)) return { folder: path.dirname(source), file: source };
+        }
+        const folder = await this.assetDirectory(kind);
+        await mkdir(folder, { recursive: true, mode: 0o700 });
+        return { folder, file: undefined };
     }
 
     private async writeAsset(collection: string, key: string, source: Readable, mime: string, clientId: string) {

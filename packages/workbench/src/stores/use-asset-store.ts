@@ -33,10 +33,10 @@ type AssetStore = {
     replaceAssets: (assets: Asset[], synced?: boolean) => Promise<void>;
 };
 
-// 图片使用用户封面或已有缓存预览，其他素材保留其封面。
+// 图片、视频、音频统一使用用户封面或缓存预览（视频封面由上传/生成时截帧保存）。
 export function assetCoverUrl(asset: Asset) {
     if (asset.kind === "text") return undefined;
-    return asset.kind === "image" ? asset.coverUrl || previewUrlFor(asset.data.storageKey) : asset.coverUrl;
+    return asset.coverUrl || previewUrlFor(asset.data.storageKey);
 }
 
 let lastLocalAssets: Asset[] = [];

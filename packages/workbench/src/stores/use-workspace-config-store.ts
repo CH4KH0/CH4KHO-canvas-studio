@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
-import { defaultWorkspaceConfig, syncTransportIdSchema, workspaceConfigMutationSchema, workspaceConfigSchema, workspaceConnection, type SyncConnectionConfig, type WorkspaceConfig } from "@infinite-canvas/shared/workspace-config";
+import { defaultWorkspaceConfig, syncTransportIdSchema, workspaceConfigMutationSchema, workspaceConfigSchema, workspaceConnection, type AssetDirectories, type SyncConnectionConfig, type WorkspaceConfig } from "@infinite-canvas/shared/workspace-config";
 import type { ObjectStorageConfig } from "@infinite-canvas/shared/object-storage";
 import { workspaceConfig } from "@workbench/services/workspace-config/runtime";
 import { reportStorageError } from "@workbench/services/storage/status";
@@ -33,16 +33,20 @@ function write(key: string, action: () => Promise<void>) {
 const objects = createSettingsWriter<ObjectStorageConfig>((config) => write("object-storage", async () => {
     await workspaceConfig.update({ kind: "objectStorage", config });
 }));
+const directories = createSettingsWriter<AssetDirectories>((config) => write("asset-directories", async () => {
+    await workspaceConfig.update({ kind: "assetDirectories", config });
+}));
 
 export const workspaceConfigWrites = {
-    get saving() { return objects.saving || inFlight > 0; },
+    get saving() { return objects.saving || directories.saving || inFlight > 0; },
     async flush() {
         let tail;
         do {
             await objects.flush().catch(() => {});
+            await directories.flush().catch(() => {});
             tail = settled;
             await tail;
-        } while (objects.saving || tail !== settled);
+        } while (objects.saving || directories.saving || tail !== settled);
         if (failures.size) throw failures.values().next().value;
     },
 };
@@ -50,26 +54,35 @@ export const workspaceConfigWrites = {
 type WorkspaceConfigStore = {
     objectStorage: ObjectStorageConfig;
     updateObjectStorage: <K extends keyof ObjectStorageConfig>(key: K, value: ObjectStorageConfig[K]) => Promise<void>;
+    assetDirectories: AssetDirectories;
+    updateAssetDirectories: <K extends keyof AssetDirectories>(key: K, value: AssetDirectories[K]) => Promise<void>;
 };
 export const useWorkspaceConfigStore = create<WorkspaceConfigStore>((set, get) => ({
     objectStorage: defaultWorkspaceConfig.objectStorage,
+    assetDirectories: defaultWorkspaceConfig.assetDirectories,
     updateObjectStorage(key, value) {
         const objectStorage = { ...get().objectStorage, [key]: value };
         set({ objectStorage });
         return objects.save(objectStorage);
     },
+    updateAssetDirectories(key, value) {
+        const assetDirectories = { ...get().assetDirectories, [key]: value };
+        set({ assetDirectories });
+        return directories.save(assetDirectories);
+    },
 }));
 
 export async function loadWorkspaceConfig() {
     const saved = await workspaceConfig.load();
-    useWorkspaceConfigStore.setState({ objectStorage: saved?.objectStorage ?? structuredClone(defaultWorkspaceConfig.objectStorage) });
+    useWorkspaceConfigStore.setState({ objectStorage: saved?.objectStorage ?? structuredClone(defaultWorkspaceConfig.objectStorage), assetDirectories: saved?.assetDirectories ?? structuredClone(defaultWorkspaceConfig.assetDirectories) });
 }
 
 /** 只有显式导入完整配置才替换所有连接。 */
 export async function saveWorkspaceConfig(value: WorkspaceConfig) {
     const config = workspaceConfigSchema.parse(value);
     await objects.flush().catch(() => {});
-    useWorkspaceConfigStore.setState({ objectStorage: config.objectStorage });
+    await directories.flush().catch(() => {});
+    useWorkspaceConfigStore.setState({ objectStorage: config.objectStorage, assetDirectories: config.assetDirectories });
     return write("workspace", () => workspaceConfig.save(config));
 }
 

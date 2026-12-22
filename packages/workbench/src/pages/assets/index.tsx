@@ -24,10 +24,20 @@ import { saveMediaAsset } from "@workbench/services/asset-upload";
 import { defaultAssetFolderId } from "@infinite-canvas/shared/sync-records";
 import { AssetFolderMoveDialog, AssetFolderNameDialog, type AssetMoveTarget } from "./asset-folder-dialogs";
 import { allAssetsFolderId, assetFolderId, assetFolderTreeCounts, defaultAssetFolder, folderChildren, folderLatestUpdatedAt, folderPath } from "@workbench/lib/asset-folders";
+import { network } from "@workbench/services/network/runtime";
+import { backfillCanvasMediaAssets } from "@workbench/services/canvas-media-backfill";
 
 const kindFilterLabels: Record<AssetKind | "all" | "folder", string> = { all: "全部类型", folder: "文件夹", text: "文本", image: "图片", video: "视频", audio: "音频" };
 const sortLabels = { newest: "最新添加", oldest: "最早上传", name: "名称排序" } as const;
 const assetPageSize = 10;
+const thumbnailStorageKey = "infinite-canvas:asset-thumbnail-size";
+const thumbnailWidths = { small: 140, medium: 190, large: 260, xlarge: 340 } as const;
+const thumbnailLabels: Record<keyof typeof thumbnailWidths, string> = { small: "小缩略图", medium: "中缩略图", large: "大缩略图", xlarge: "超大缩略图" };
+type ThumbnailSize = keyof typeof thumbnailWidths;
+function initialThumbnailSize(): ThumbnailSize {
+    const saved = localStorage.getItem(thumbnailStorageKey);
+    return saved && saved in thumbnailWidths ? saved as ThumbnailSize : "medium";
+}
 type AssetSort = keyof typeof sortLabels;
 type AssetMenuTarget =
     | { kind: "blank" }
@@ -52,10 +62,18 @@ export default function AssetsPage() {
         downloads.current = controller;
         return () => { controller.abort(); if (downloads.current === controller) downloads.current = null; };
     }, []);
-    useEffect(() => { for (const asset of assets) if (asset.kind === "image") void loadImagePreview(asset.data.storageKey); }, [assets]);
+    useEffect(() => { for (const asset of assets) if (asset.kind !== "text") void loadImagePreview(asset.data.storageKey); }, [assets]);
+    useEffect(() => {
+        if (network.kind !== "server") return;
+        const controller = new AbortController();
+        void backfillCanvasMediaAssets(controller.signal);
+        return () => controller.abort();
+    }, []);
     const [keyword, setKeyword] = useState("");
     const [kindFilter, setKindFilter] = useState<AssetKind | "all" | "folder">("all");
     const [sort, setSort] = useState<AssetSort>("newest");
+    const [thumbnailSize, setThumbnailSize] = useState<ThumbnailSize>(initialThumbnailSize);
+    const changeThumbnailSize = (value: ThumbnailSize) => { setThumbnailSize(value); localStorage.setItem(thumbnailStorageKey, value); setVisibleCount(assetPageSize); };
     const [currentFolder, setCurrentFolder] = useState<string>(allAssetsFolderId);
     const [visibleCount, setVisibleCount] = useState(assetPageSize);
     const loadMoreRef = useRef<HTMLDivElement>(null);
@@ -226,6 +244,20 @@ export default function AssetsPage() {
         }
     };
 
+    const openAssetFolder = async (asset: Asset) => {
+        if (asset.kind === "text") return;
+        try {
+            const response = await fetch("/api/storage-inspection/open-assets-folder", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ kind: asset.kind, storageKey: asset.data.storageKey }),
+            });
+            if (!response.ok) throw new Error(String(response.status));
+        } catch (error) {
+            console.error("[assets] open folder", error);
+            toast.error("无法打开本地文件夹，请确认正在使用本地服务", workbenchMessageOptions.error);
+        }
+    };
+
     const uploadAssets = async (fileList: FileList | null) => {
         const files = Array.from(fileList ?? []);
         const signal = downloads.current?.signal;
@@ -340,6 +372,7 @@ export default function AssetsPage() {
         asset.kind === "text"
             ? { label: "复制文本", run: () => void copyAssetText(asset) }
             : { label: "下载", run: () => void downloadAsset(asset) },
+        ...(asset.kind !== "text" && network.kind === "server" ? [{ label: "打开所在文件夹", run: () => void openAssetFolder(asset) }] : []),
         { separator: true },
         { label: "删除", run: () => setDeletion({ asset, accepted: false }), danger: true },
     ];
@@ -389,6 +422,13 @@ export default function AssetsPage() {
                             </SelectContent>
                         </Select>
 
+                        <Select value={thumbnailSize} onValueChange={(value) => changeThumbnailSize(value as ThumbnailSize)}>
+                            <SelectTrigger className="asset-toolbar-select" aria-label="缩略图大小"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                {(Object.keys(thumbnailWidths) as ThumbnailSize[]).map((option) => <SelectItem key={option} value={option}>{thumbnailLabels[option]}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+
                         <div className="asset-toolbar-actions">
                             <AssetButton type="button" variant="outline" className="asset-toolbar-button" aria-pressed={selecting} onClick={() => selecting ? stopSelecting() : setSelecting(true)}>
                                 <ListChecks aria-hidden className="size-4" />批量选择
@@ -420,14 +460,14 @@ export default function AssetsPage() {
                     </div> : null}
 
                     <div className="mt-6 flex flex-col gap-5">
-                        {visibleFolders.length ? <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                        {visibleFolders.length ? <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${thumbnailWidths[thumbnailSize]}px, 100%), 1fr))` }}>
                             {visibleFolders.map((folder) => <FolderCard key={folder.id} folder={folder} count={folderCounts.get(folder.id) ?? 0}
                                 age={folderAge(validAssets, folders, folder)}
                                 onOpen={() => selectFolder(folder.id)}
                                 onContextMenu={(event) => openContextMenu(event, { kind: "folder", folder })} />)}
                         </div> : null}
 
-                        {visibleAssets.length ? <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                        {visibleAssets.length ? <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${thumbnailWidths[thumbnailSize]}px, 100%), 1fr))` }}>
                             {visibleAssets.map((asset) => (
                                 <AssetCard key={asset.id} asset={asset} selecting={selecting} selected={selected.has(asset.id)}
                                     onSelect={() => toggleSelected(asset.id)}
@@ -600,7 +640,7 @@ function AssetDetailDialog({ asset, onClose, onCopy, onDownload }: { asset: Asse
                                 : originalError ? <div className="grid min-h-48 place-items-center text-sm text-stone-400">暂时无法读取原图</div>
                                     : <div className="grid min-h-48 place-items-center text-sm text-stone-400">正在读取原图…</div>
                         ) : asset.kind === "video" ? (
-                            <MediaPlayer key={asset.id} source={{ kind: "video", storageKey: asset.data.storageKey, url: asset.data.url }} className="max-h-full w-full" />
+                            <MediaPlayer key={asset.id} source={{ kind: "video", storageKey: asset.data.storageKey, url: asset.data.url }} className="h-full w-full" />
                         ) : asset.kind === "audio" ? (
                             <MediaPlayer key={asset.id} source={{ kind: "audio", storageKey: asset.data.storageKey, url: asset.data.url }} className="w-full p-3" />
                         ) : (

@@ -9,6 +9,7 @@ import { buildGenerationConfig } from "@workbench/lib/canvas/canvas-generation-h
 import { capabilityCaller } from "./capability-caller";
 import { openedWorkSignal } from "./project-data";
 import { readPluginVideoTask, submitPluginVideo } from "./video-tasks";
+import { registerStoredMediaAsset } from "@workbench/lib/media-asset-register";
 
 function modelConfig(capability: ModelCapability, model: string | undefined, overrides?: Partial<AiConfig>) {
     const state = useConfigStore.getState();
@@ -71,6 +72,8 @@ export const workspaceModelMethods: ModelsCapability = {
         const result = await requestVideoGeneration(config, input.prompt, references(input.references ?? []), { signal });
         signal.throwIfAborted();
         const file = await storeGeneratedVideo(result, signal);
+        signal.throwIfAborted();
+        await registerStoredMediaAsset({ kind: "video", storageKey: file.storageKey, url: file.url, mimeType: file.mimeType, width: file.width, height: file.height, bytes: file.bytes, durationMs: file.durationMs, source: "生成", metadata: { origin: "workspace" } }, signal);
         signal.throwIfAborted();
         return { ...(file.storageKey ? { storageKey: file.storageKey } : { url: file.url }), mimeType: file.mimeType, width: file.width, height: file.height, durationMs: file.durationMs };
     },

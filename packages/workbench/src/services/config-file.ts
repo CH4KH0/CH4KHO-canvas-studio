@@ -18,6 +18,7 @@ type AppConfigFile = {
     callScripts: { scripts: CallScript[]; removedBuiltinIds: string[] };
     syncConnections: WorkspaceConfig["syncConnections"];
     objectStorage: ObjectStorageConfig;
+    assetDirectories: WorkspaceConfig["assetDirectories"];
     promptSources: {
         sources: PromptSource[];
         schedule: PromptSourceSchedule;
@@ -27,10 +28,10 @@ type AppConfigFile = {
 export async function exportAppConfig() {
     await Promise.all([callScriptsSaved, channelWrites.flush(), workspaceConfigWrites.flush()]);
     const { config } = useConfigStore.getState();
-    const { syncConnections, objectStorage } = await workspaceConfig.load() ?? defaultWorkspaceConfig;
+    const { syncConnections, objectStorage, assetDirectories } = await workspaceConfig.load() ?? defaultWorkspaceConfig;
     const { sources, schedule } = usePromptSourceStore.getState();
     const { scripts, removedBuiltinIds } = useCallScriptStore.getState();
-    const data: AppConfigFile = { app: "infinite-canvas", version: 7, exportedAt: new Date().toISOString(), config, callScripts: { scripts, removedBuiltinIds }, syncConnections, objectStorage, promptSources: { sources, schedule } };
+    const data: AppConfigFile = { app: "infinite-canvas", version: 7, exportedAt: new Date().toISOString(), config, callScripts: { scripts, removedBuiltinIds }, syncConnections, objectStorage, assetDirectories, promptSources: { sources, schedule } };
     saveAs(new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" }), "infinite-canvas-config.json");
 }
 
@@ -42,7 +43,8 @@ export async function importAppConfig(file: File) {
         throw new Error("配置文件格式不正确");
     }
     if (data.app !== "infinite-canvas" || data.version !== 7 || !data.config || !data.syncConnections || !data.objectStorage || !data.promptSources || !Array.isArray(data.callScripts?.scripts) || !Array.isArray(data.callScripts.removedBuiltinIds)) throw new Error("配置文件格式不正确");
-    const workspace = workspaceConfigSchema.safeParse({ syncConnections: data.syncConnections, objectStorage: data.objectStorage });
+    const current = await workspaceConfig.load();
+    const workspace = workspaceConfigSchema.safeParse({ syncConnections: data.syncConnections, objectStorage: data.objectStorage, assetDirectories: data.assetDirectories ?? current?.assetDirectories ?? defaultWorkspaceConfig.assetDirectories });
     if (!workspace.success) throw new Error("配置文件格式不正确");
     const config = data.config;
     await Promise.all([channelWrites.flush(), workspaceConfigWrites.flush()]);

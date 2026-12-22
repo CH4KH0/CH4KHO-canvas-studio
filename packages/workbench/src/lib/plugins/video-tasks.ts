@@ -11,6 +11,7 @@ import { storage } from "@workbench/services/storage/runtime";
 import { callScriptsReady } from "@workbench/stores/use-call-script-store";
 import { channelWrites, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
 import type { ReferenceImage } from "@workbench/types/image";
+import { registerStoredMediaAsset } from "@workbench/lib/media-asset-register";
 
 export type PluginVideoOwner = Omit<PluginTaskTarget, "page">;
 const tokenSchema = z.string().uuid();
@@ -70,6 +71,7 @@ export async function submitPluginVideo(owner: PluginVideoOwner, config: AiConfi
         } else if (task.result) {
             const file = await storeGeneratedVideo(task.result!, signal);
             signal.throwIfAborted();
+            await registerStoredMediaAsset({ kind: "video", storageKey: file.storageKey, url: file.url, mimeType: file.mimeType, width: file.width, height: file.height, bytes: file.bytes, durationMs: file.durationMs, source: "生成", metadata: { origin: "plugin" } }, signal);
             const result: GenerateVideoResult = { ...(file.storageKey ? { storageKey: file.storageKey } : { url: file.url }), mimeType: file.mimeType, width: file.width, height: file.height, durationMs: file.durationMs };
             return { kind: "completed", result };
         } else {
@@ -92,7 +94,9 @@ export async function readPluginVideoTask(owner: PluginVideoOwner, handle: Plugi
             const snapshot = await models.tasks.read(id, signal);
             signal.throwIfAborted();
             verifiedLocalTask(snapshot, id, target);
-            return localState(snapshot.status, snapshot.result);
+            const state = localState(snapshot.status, snapshot.result);
+            if (state.status === "completed" && state.result?.storageKey) await registerStoredMediaAsset({ kind: "video", storageKey: state.result.storageKey, mimeType: state.result.mimeType, source: "生成", metadata: { origin: "plugin" } }, signal);
+            return state;
         }
         const web = storage.pluginVideoTasks;
         if (!web) throw new PluginError("PLUGIN_OPERATION_FAILED");
@@ -131,6 +135,7 @@ export async function readPluginVideoTask(owner: PluginVideoOwner, handle: Plugi
         const saved = await web.save({ id, target, state }, task, bytes);
         signal.throwIfAborted();
         if (saved.state.status === "pending") throw new PluginError("PLUGIN_OPERATION_FAILED");
+        if (saved.state.status === "completed" && saved.state.result?.storageKey) await registerStoredMediaAsset({ kind: "video", storageKey: saved.state.result.storageKey, mimeType: saved.state.result.mimeType, width: saved.state.result.width, height: saved.state.result.height, source: "生成", metadata: { origin: "plugin" } }, signal);
         return saved.state;
     } catch (error) { throwTaskError(signal, error); }
 }

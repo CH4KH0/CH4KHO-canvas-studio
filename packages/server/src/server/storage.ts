@@ -15,6 +15,7 @@ const syncWriteSchema = z.object({ expected: z.string().regex(/^[a-f0-9]{64}$/).
 const workSyncWriteSchema = syncWriteSchema.extend({ next: workSyncRecordSchema });
 const chatSyncWriteSchema = syncWriteSchema.extend({ next: chatSyncRecordSchema });
 const chatDeletionSchema = z.object({ next: chatSyncRecordSchema, clientId: z.string() }).strict();
+const assetLocationSchema = z.object({ kind: z.enum(["image", "video", "audio"]), storageKey: z.string().optional() }).strict();
 
 async function sendAsset(res: Response, asset: { handle: FileHandle; mime: string }) {
     try {
@@ -72,6 +73,46 @@ export function mountStorage(app: Express, storage: FsStorage) {
         const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
         spawn(command, [storage.directory], { detached: true, stdio: "ignore" }).unref();
         res.status(204).end();
+    });
+    app.post("/api/storage-inspection/export-assets", async (_req, res) => {
+        res.json({ ok: await storage.exportAssetLibrary() });
+    });
+    app.post("/api/storage-inspection/open-assets-folder", express.json({ limit: "10kb" }), async (req, res) => {
+        const input = assetLocationSchema.safeParse(req.body);
+        if (!input.success) throw new StorageError("STORAGE_INVALID");
+        const location = await storage.assetExportLocation(input.data.kind, input.data.storageKey);
+        const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+        const args = process.platform === "darwin" ? (location.file ? ["-R", location.file] : [location.folder]) : process.platform === "win32" ? (location.file ? ["/select,", location.file] : [location.folder]) : [location.folder];
+        spawn(command, args, { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+        res.status(204).end();
+    });
+    app.get("/api/storage-inspection/canvas-media", async (_req, res) => {
+        const projects = await storage.list("projects");
+        const items: Array<{ kind: "video" | "audio"; storageKey: string; title: string; width: number; height: number; bytes: number; mimeType: string; durationMs?: number; projectId: string; nodeId: string; prompt?: string }> = [];
+        for (const project of projects) {
+            const nodes = (project.value as { nodes?: unknown } | null)?.nodes;
+            if (!Array.isArray(nodes)) continue;
+            for (const value of nodes) {
+                const node = value as { id?: string; type?: string; title?: string; width?: number; height?: number; metadata?: Record<string, unknown> };
+                const kind = node.type === "video" || node.type === "audio" ? node.type : undefined;
+                const metadata = node.metadata;
+                if (!kind || metadata?.status !== "success" || typeof metadata.storageKey !== "string" || !metadata.storageKey.startsWith(`${kind}:`)) continue;
+                items.push({
+                    kind,
+                    storageKey: metadata.storageKey,
+                    title: node.title || (kind === "video" ? "画布视频" : "画布音频"),
+                    width: Number(metadata.naturalWidth ?? node.width) || 0,
+                    height: Number(metadata.naturalHeight ?? node.height) || 0,
+                    bytes: Number(metadata.bytes) || 0,
+                    mimeType: typeof metadata.mimeType === "string" ? metadata.mimeType : kind === "video" ? "video/mp4" : "audio/mpeg",
+                    ...(Number(metadata.durationMs) > 0 ? { durationMs: Number(metadata.durationMs) } : {}),
+                    projectId: project.key,
+                    nodeId: node.id ?? "",
+                    ...(typeof metadata.prompt === "string" && metadata.prompt ? { prompt: metadata.prompt } : {}),
+                });
+            }
+        }
+        res.json(items);
     });
     app.get("/api/storage-inspection/:collection", async (req, res) => {
         res.json(await storage.inspectEntries(req.params.collection));
