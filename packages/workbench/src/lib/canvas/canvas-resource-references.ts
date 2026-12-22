@@ -37,9 +37,10 @@ export function buildNodeMentionReferences(node: ReadonlyCanvasNode, nodes: read
 
 export function getMentionResourceNodes<T extends ReadonlyCanvasNode>(nodeId: string, nodes: readonly T[], connections: readonly ReadonlyCanvasConnection[], binding?: ScopeBinding) {
     const ownInputs = expandGroupResourceNodes(getGenerationResourceNodes(nodeId, nodes, connections, "render", binding), nodes, binding);
-    if (ownInputs.length) return ownInputs;
     const node = nodes.find((item) => item.id === nodeId);
-    return node && isResourceNode(node, "render", binding) ? [node] : [];
+    // The node's own media/text stays mentionable together with upstream references (e.g. a video node using its current video plus newly added images).
+    const self = node && isResourceNode(node, "render", binding) ? [node] : [];
+    return [...ownInputs, ...self.filter((item) => !ownInputs.some((input) => input.id === item.id))];
 }
 
 export function getGenerationResourceNodes<T extends ReadonlyCanvasNode>(nodeId: string, nodes: readonly T[], connections: readonly ReadonlyCanvasConnection[], mode: "render" | "execute", binding?: ScopeBinding) {

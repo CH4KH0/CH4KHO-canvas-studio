@@ -44,9 +44,14 @@ export type NodeGenerationInput = NodeGenerationResourceInput | NodeGenerationGr
 
 export function buildNodeGenerationContext(nodeId: string, nodes: readonly ReadonlyCanvasNode[], connections: readonly ReadonlyCanvasConnection[], prompt: string, binding?: ScopeBinding): NodeGenerationContext {
     const inputs = buildNodeGenerationInputs(nodeId, nodes, connections, "execute", binding);
-    const tokens = parseComposerTokens(prompt);
+    // A resource node can reference its own current media/text together with upstream inputs.
+    const self = nodes.find((node) => node.id === nodeId);
+    const known = new Set(flattenGenerationInputs(inputs).map((input) => input.nodeId));
+    const selfInputs = self ? readNodeGenerationResource(self, "execute", binding).filter((input) => !known.has(input.nodeId)) : [];
+    const mentionInputs = [...inputs, ...selfInputs];
+    const tokens = parseMentionTokens(prompt, mentionInputs);
     if (tokens.some((token) => token.type === "reference")) {
-        return buildComposerGenerationContext(inputs, tokens);
+        return buildComposerGenerationContext(mentionInputs, tokens);
     }
 
     const resourceInputs = flattenGenerationInputs(inputs);
@@ -67,6 +72,29 @@ export function buildNodeGenerationContext(nodeId: string, nodes: readonly Reado
         videoCount: referenceVideos.length,
         audioCount: referenceAudios.length,
     };
+}
+
+// The chip input serializes mentions as their visible labels (图片1 / 参考视频 1), while older saved prompts may contain @[node:id] tokens.
+function parseMentionTokens(prompt: string, inputs: NodeGenerationInput[]): ReturnType<typeof parseComposerTokens> {
+    const counts: Record<string, number> = { image: 0, video: 0, audio: 0, text: 0 };
+    const labels = new Map(flattenGenerationInputs(inputs).map((resource) => [generationLabel(resource.type, counts[resource.type]++), resource.nodeId]));
+    const tokens: ReturnType<typeof parseComposerTokens> = [];
+    for (const token of parseComposerTokens(prompt)) {
+        if (token.type === "reference") {
+            tokens.push(token);
+            continue;
+        }
+        const pattern = new RegExp(Array.from(labels.keys()).sort((a, b) => b.length - a.length).map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+        let start = 0;
+        for (const match of labels.size ? token.value.matchAll(pattern) : []) {
+            const index = match.index ?? 0;
+            if (index > start) tokens.push({ type: "text", value: token.value.slice(start, index) });
+            tokens.push({ type: "reference", value: match[0], nodeId: labels.get(match[0])! });
+            start = index + match[0].length;
+        }
+        if (start < token.value.length) tokens.push({ type: "text", value: token.value.slice(start) });
+    }
+    return tokens;
 }
 
 function buildComposerGenerationContext(inputs: NodeGenerationInput[], tokens: ReturnType<typeof parseComposerTokens>): NodeGenerationContext {
