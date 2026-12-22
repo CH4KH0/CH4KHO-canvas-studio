@@ -26,7 +26,7 @@ import { CanvasNode } from "@workbench/components/canvas/canvas-node";
 import { CanvasToolbar } from "@workbench/components/canvas/canvas-toolbar";
 import { AssetPickerModal } from "@workbench/components/canvas/asset-picker-modal";
 import { CanvasSidePanel } from "@workbench/components/canvas/canvas-side-panel";
-import { CanvasHoverPreview } from "@workbench/components/canvas/canvas-hover-preview";
+import { CanvasGenerationQueue } from "@workbench/components/canvas/canvas-generation-queue";
 import { CanvasChrome } from "@workbench/components/canvas/canvas-chrome";
 import { useTabActive } from "@workbench/constant/tab-context";
 import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
@@ -51,6 +51,7 @@ import { useCanvasView } from "@workbench/pages/canvas/hooks/use-canvas-view";
 import { useVideoFrameCapture } from "@workbench/pages/canvas/hooks/use-video-frame-capture";
 import { useNodeInfo } from "@workbench/pages/canvas/hooks/use-node-info";
 import { useCanvasClearConfirmation } from "@workbench/pages/canvas/hooks/use-canvas-clear-confirmation";
+import { collectScaleNodeIds, scaleNodesInRect, type ScaleRect } from "@workbench/lib/canvas/node-scale";
 import { useCanvasProjectExport } from "@workbench/pages/canvas/hooks/use-canvas-project-export";
 import { useCanvasProjectMenu } from "@workbench/pages/canvas/hooks/use-canvas-project-menu";
 import { registerCanvasMediaImport } from "@workbench/lib/canvas/media-import";
@@ -150,6 +151,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const hasCanvasClipboard = useRef(false);
     const lastPasteEventAt = useRef(0);
     const previewRef = useRef<ReturnType<CanvasSession["beginPreview"]> | null>(null);
+    const resizeStartRef = useRef<{ nodes: CanvasNodeData[]; nodeId: string } | null>(null);
+    const selectionResizeRef = useRef<{ nodes: CanvasNodeData[]; ids: Set<string>; from: ScaleRect } | null>(null);
     const rafRef = useRef<number | null>(null);
     const nodeDraggingRef = useRef(false);
     const dragRef = useRef<{
@@ -199,7 +202,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const [mouseWorld, setMouseWorld] = useState<Position>({ x: 0, y: 0 });
     const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-    const { view, hoverNodeId, canvasTool, isMiniMapOpen } = useCanvasView(session, containerRef, setContextMenu);
+    const { view, canvasTool, isMiniMapOpen } = useCanvasView(session, containerRef, setContextMenu);
     useLayoutEffect(() => view ? registerCanvasViewCommands(session, view) : undefined, [session, view]);
     const [nodeCreatePosition, setNodeCreatePosition] = useState<Position | null>(null);
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
@@ -1065,20 +1068,49 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     );
 
     const handleNodeResize = useCallback((nodeId: string, width: number, height: number, position?: Position) => {
-        try { previewRef.current!.update((document) => ({ ...document, nodes: document.nodes.map((node) => (node.id === nodeId ? { ...node, width, height, position: position || node.position } : node)) })); }
+        const start = resizeStartRef.current;
+        if (!start || start.nodeId !== nodeId || !previewRef.current) return;
+        const initial = start.nodes.find((node) => node.id === nodeId);
+        if (!initial) return;
+        const from: ScaleRect = { x: initial.position.x, y: initial.position.y, width: initial.width, height: initial.height };
+        const to: ScaleRect = { x: position?.x ?? from.x, y: position?.y ?? from.y, width, height };
+        const ids = initial.type === CanvasNodeType.Group ? collectScaleNodeIds(new Set([nodeId]), start.nodes) : new Set([nodeId]);
+        try { previewRef.current.update((document) => ({ ...document, nodes: scaleNodesInRect(start.nodes, ids, from, to) })); }
         catch (error) { console.error("[canvas] resize cancelled", error); }
     }, []);
 
-    const handleNodeResizeStart = useCallback(() => {
+    const handleNodeResizeStart = useCallback((nodeId: string) => {
+        resizeStartRef.current = { nodes: session.getSnapshot().nodes, nodeId };
         previewRef.current = session.beginPreview();
         setIsNodeResizing(true);
-    }, []);
+    }, [session]);
     const handleNodeResizeEnd = useCallback(() => {
-        try { previewRef.current!.commit({ kind: "ui" }); }
+        try { previewRef.current?.commit({ kind: "ui" }); }
         catch (error) { if (!session.signal.aborted) console.error("[canvas] resize cancelled", error); }
         previewRef.current = null;
+        resizeStartRef.current = null;
         setIsNodeResizing(false);
+    }, [session]);
+
+    const handleSelectionResizeStart = useCallback((bounds: ScaleRect) => {
+        const current = session.getSnapshot();
+        selectionResizeRef.current = { nodes: current.nodes, ids: collectScaleNodeIds(new Set(current.selection.nodeIds), current.nodes), from: bounds };
+        previewRef.current = session.beginPreview();
+        setIsNodeResizing(true);
+    }, [session]);
+    const handleSelectionResize = useCallback((next: ScaleRect) => {
+        const start = selectionResizeRef.current;
+        if (!start || !previewRef.current) return;
+        try { previewRef.current.update((document) => ({ ...document, nodes: scaleNodesInRect(start.nodes, start.ids, start.from, next) })); }
+        catch (error) { console.error("[canvas] selection resize cancelled", error); }
     }, []);
+    const handleSelectionResizeEnd = useCallback(() => {
+        try { previewRef.current?.commit({ kind: "ui" }); }
+        catch (error) { if (!session.signal.aborted) console.error("[canvas] selection resize cancelled", error); }
+        previewRef.current = null;
+        selectionResizeRef.current = null;
+        setIsNodeResizing(false);
+    }, [session]);
 
     const handleNodeTitleChange = useCallback((nodeId: string, title: string) => {
         setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, title } : node)));
@@ -1248,8 +1280,6 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
                 {referencePickerNodeId ? <button type="button" className="absolute left-1/2 top-4 z-[90] -translate-x-1/2 rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }} onClick={exitNodeReferenceSelection}>从画布选择参考 · ESC 返回输入框</button> : null}
 
-                <CanvasHoverPreview node={hoverNodeId ? nodeById.get(hoverNodeId) ?? null : null} size={size} />
-
                 <CanvasNodeHoverToolbar
                     node={isNodeDragging || isNodeResizing || nodeImageSettingsOpen || Boolean(referencePickerNodeId) || expandedBatchNodeIds.has(toolbarNode?.id || "") ? null : toolbarNode}
                     viewport={viewport}
@@ -1263,12 +1293,22 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                         nodes={selectedNodes}
                         viewport={viewport}
                         showToolbar={!isNodeDragging && !isNodeResizing}
+                        showResizeHandles={!isNodeDragging}
+                        onResizeStart={handleSelectionResizeStart}
+                        onResize={handleSelectionResize}
+                        onResizeEnd={handleSelectionResizeEnd}
                     />
                 ) : null}
 
                 {fullscreenNode && renderPluginPanel(fullscreenNode)}
                 <PluginPanels />
                 {view ? <CanvasToolbar session={session} view={view} /> : null}
+                <CanvasGenerationQueue session={session} onFocus={(nodeId) => {
+                    setContextMenu(null);
+                    setSelectedNodeIds(new Set([nodeId]));
+                    setDialogNodeId(nodeId);
+                    focusNode(nodeId);
+                }} />
 
                 {isMiniMapOpen ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
 

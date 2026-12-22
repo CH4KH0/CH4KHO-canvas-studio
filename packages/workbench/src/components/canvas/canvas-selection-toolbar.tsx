@@ -1,3 +1,4 @@
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { Puzzle } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@infinite-canvas/plugin-sdk/ui/tooltip";
 import type { PluginMenuItem } from "@infinite-canvas/plugin-sdk";
@@ -8,9 +9,22 @@ import type { CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canva
 import type { ViewportTransform } from "@workbench/types/canvas";
 
 const SELECTION_PAD = 14;
+const MIN_SELECTION_SIZE = 80;
+type Corner = "nw" | "ne" | "sw" | "se";
+type ScaleRect = { x: number; y: number; width: number; height: number };
 
-export function CanvasSelectionToolbar({ nodes, viewport, showToolbar }: { nodes: CanvasNodeData[]; viewport: ViewportTransform; showToolbar: boolean }) {
+export function CanvasSelectionToolbar({ nodes, viewport, showToolbar, showResizeHandles = false, onResizeStart, onResize, onResizeEnd }: {
+    nodes: CanvasNodeData[];
+    viewport: ViewportTransform;
+    showToolbar: boolean;
+    showResizeHandles?: boolean;
+    onResizeStart?: (bounds: ScaleRect) => void;
+    onResize?: (bounds: ScaleRect) => void;
+    onResizeEnd?: () => void;
+}) {
     const { items, theme, execute, renderItemContent } = usePluginMenu({ location: "canvas.selectionToolbar", nodeIds: nodes.map((node) => node.id) }, []);
+    const cleanupRef = useRef<(() => void) | null>(null);
+    useEffect(() => () => cleanupRef.current?.(), []);
     if (nodes.length < 2) return null;
 
     const bounds = nodeBounds(nodes);
@@ -19,6 +33,44 @@ export function CanvasSelectionToolbar({ nodes, viewport, showToolbar }: { nodes
     const width = (bounds.right - bounds.left) * viewport.k + SELECTION_PAD * 2;
     const height = (bounds.bottom - bounds.top) * viewport.k + SELECTION_PAD * 2;
     const showActions = showToolbar && (items.length > 0);
+    const startResize = (event: ReactMouseEvent, corner: Corner) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!onResizeStart || !onResize || !onResizeEnd || cleanupRef.current) return;
+        const start = nodeBounds(nodes);
+        const scale = viewport.k;
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const move = (e: MouseEvent) => {
+            const dx = (e.clientX - startX) / scale;
+            const dy = (e.clientY - startY) / scale;
+            let left = start.left;
+            let top = start.top;
+            let right = start.right;
+            let bottom = start.bottom;
+            if (corner.includes("w")) left = Math.min(start.left + dx, start.right - MIN_SELECTION_SIZE);
+            if (corner.includes("e")) right = Math.max(start.right + dx, start.left + MIN_SELECTION_SIZE);
+            if (corner.includes("n")) top = Math.min(start.top + dy, start.bottom - MIN_SELECTION_SIZE);
+            if (corner.includes("s")) bottom = Math.max(start.bottom + dy, start.top + MIN_SELECTION_SIZE);
+            onResize({ x: left, y: top, width: right - left, height: bottom - top });
+        };
+        const cleanup = () => {
+            window.removeEventListener("mousemove", move);
+            window.removeEventListener("mouseup", up);
+            cleanupRef.current = null;
+        };
+        const up = () => { cleanup(); onResizeEnd(); };
+        cleanupRef.current = cleanup;
+        onResizeStart({ x: start.left, y: start.top, width: start.right - start.left, height: start.bottom - start.top });
+        window.addEventListener("mousemove", move);
+        window.addEventListener("mouseup", up);
+    };
+    const corners: { id: Corner; cx: number; cy: number; cursor: string }[] = [
+        { id: "nw", cx: left, cy: top, cursor: "nwse-resize" },
+        { id: "ne", cx: left + width, cy: top, cursor: "nesw-resize" },
+        { id: "sw", cx: left, cy: top + height, cursor: "nesw-resize" },
+        { id: "se", cx: left + width, cy: top + height, cursor: "nwse-resize" },
+    ];
 
     return (
         <>
@@ -51,6 +103,19 @@ export function CanvasSelectionToolbar({ nodes, viewport, showToolbar }: { nodes
                         : <SelectionAction key={item.id} item={item} onClick={() => execute(item)} />)}</TooltipProvider>
                 </div>
             ) : null}
+            {showResizeHandles ? corners.map((corner) => (
+                <button
+                    key={corner.id}
+                    type="button"
+                    aria-label="拖动缩放选中区域"
+                    data-selection-resize-handle={corner.id}
+                    className="absolute z-[71] grid size-6 place-items-center"
+                    style={{ left: corner.cx - 12, top: corner.cy - 12, cursor: corner.cursor }}
+                    onMouseDown={(event) => startResize(event, corner.id)}
+                >
+                    <span className="pointer-events-none block size-3 rounded-[3px] border-2 shadow-sm" style={{ background: theme.toolbar.panel, borderColor: theme.canvas.selectionStroke }} />
+                </button>
+            )) : null}
         </>
     );
 }

@@ -100,6 +100,18 @@ function buildComposerGenerationContext(inputs: NodeGenerationInput[], tokens: R
         }
     }
 
+    // 提示词只 @ 了部分图片时，未 @ 的参考视频/音频仍然作为生成素材，避免参考视频被静默丢弃。
+    const autoLabels: string[] = [];
+    for (const resource of flattenGenerationInputs(inputs)) {
+        if (labelByNodeId.has(resource.nodeId) || (resource.type !== "video" && resource.type !== "audio")) continue;
+        const label = generationLabel(resource.type, counts[resource.type]++);
+        labelByNodeId.set(resource.nodeId, label);
+        signals.push(resource.signal);
+        selectedInputs.push(resource);
+        autoLabels.push(label);
+    }
+    if (autoLabels.length) nextPrompt = `${nextPrompt.trimEnd()}\n\n${autoLabels.join("、")}`;
+
     if (textBlocks.length) nextPrompt = `${nextPrompt}\n\n${textBlocks.join("\n\n")}`;
     const referenceImages = selectedInputs.map((input) => input.image).filter((image): image is ReferenceImage => Boolean(image));
     const referenceVideos = selectedInputs.map((input) => input.video).filter((video): video is ReferenceVideo => Boolean(video));
@@ -165,4 +177,3 @@ function generationLabel(type: NodeGenerationResourceInput["type"], index: numbe
     if (type === "audio") return "参考音频" + ` ${index + 1}`;
     return `文本${index + 1}`;
 }
-

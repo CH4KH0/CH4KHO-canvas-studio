@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { createPortal } from "react-dom";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infinite-canvas/plugin-sdk/ui/select";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
@@ -78,15 +79,29 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
     });
     const allChecked = filtered.length > 0 && filtered.every((node) => checked.has(node.id));
     const focusTimerRef = useRef<number | null>(null);
+    const [hoverPreview, setHoverPreview] = useState<{ url: string; title: string; x: number; y: number } | null>(null);
+    const previewTimerRef = useRef<number | null>(null);
     useEffect(() => {
         const cancel = () => { if (focusTimerRef.current !== null) window.clearTimeout(focusTimerRef.current); focusTimerRef.current = null; };
         ctx.signal.addEventListener("abort", cancel, { once: true });
         return () => { ctx.signal.removeEventListener("abort", cancel); cancel(); };
     }, [ctx]);
-    const hoverNode = (nodeId: string | null) => {
-        if (ctx.signal.aborted) return;
-        try { view.setHoverNode(nodeId); }
-        catch (error) { if (!ctx.signal.aborted) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); }
+    useEffect(() => () => { if (previewTimerRef.current !== null) window.clearTimeout(previewTimerRef.current); }, []);
+    const clearPreviewTimer = () => { if (previewTimerRef.current !== null) window.clearTimeout(previewTimerRef.current); previewTimerRef.current = null; };
+    const hidePreview = () => { clearPreviewTimer(); setHoverPreview(null); };
+    const scheduleHidePreview = () => {
+        if (previewTimerRef.current !== null) return;
+        previewTimerRef.current = window.setTimeout(() => { previewTimerRef.current = null; setHoverPreview(null); }, 500);
+    };
+    const showPreview = (node: ReadonlyCanvasNode, event: { clientX: number; clientY: number }) => {
+        const resource = resources.get(node.id);
+        const url = resource?.kind === "image" ? previewUrlFor(resource.storageKey) : undefined;
+        if (!url || failedPreviews[node.id] === url) { scheduleHidePreview(); return; }
+        clearPreviewTimer();
+        setHoverPreview({ url, title: node.title || getNodeDefinition(node.type)?.title || "未命名节点", x: event.clientX, y: event.clientY });
+    };
+    const movePreview = (event: { clientX: number; clientY: number }) => {
+        setHoverPreview((current) => current ? { ...current, x: event.clientX, y: event.clientY } : current);
     };
     const activateNode = (node: ReadonlyCanvasNode) => {
         if (ctx.signal.aborted) return;
@@ -96,7 +111,7 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
         const kind = resources.get(node.id)?.kind;
         const hasPreview = kind === "image" || kind === "video";
         if (!hasPreview) { focus(); return; }
-        hoverNode(null);
+        hidePreview();
         focusTimerRef.current = window.setTimeout(() => {
             focusTimerRef.current = null;
             if (!ctx.signal.aborted) focus();
@@ -124,7 +139,7 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
         }
     };
 
-    return <div className="flex h-full flex-col" onMouseLeave={() => hoverNode(null)}>
+    return <div className="flex h-full flex-col" onMouseLeave={() => scheduleHidePreview()}>
         <div className="flex items-center gap-2 px-3 pb-2.5 pt-1">
             <span className="min-w-0 truncate text-xs font-medium opacity-60">画布元素</span>
             {filtered.length ? <span className="shrink-0 text-xs opacity-35">{filtered.length}</span> : null}
@@ -150,9 +165,9 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
                     const preview = resource?.kind === "image" ? previewUrlFor(resource.storageKey) : undefined;
                     const isChecked = checked.has(node.id);
                     const active = selectMode ? isChecked : selectedNodeIds.has(node.id);
-                    return <button key={node.id} type="button" data-node-item onClick={() => (selectMode ? toggleChecked(node.id) : activateNode(node))} onMouseEnter={() => hoverNode(node.id)} onMouseLeave={(event) => {
+                    return <button key={node.id} type="button" data-node-item onClick={() => (selectMode ? toggleChecked(node.id) : activateNode(node))} onMouseEnter={(event) => showPreview(node, event)} onMouseMove={(event) => movePreview(event)} onMouseLeave={(event) => {
                         const to = event.relatedTarget as Element | null;
-                        if (!to || !to.closest("[data-node-item]")) hoverNode(null);
+                        if (!to || typeof to.closest !== "function" || !to.closest("[data-node-item]")) scheduleHidePreview();
                     }} className="group relative flex min-w-0 flex-col rounded-lg p-1 text-left transition hover:bg-black/5 dark:hover:bg-white/5" style={active ? { background: theme.toolbar.activeBg } : undefined} title={selectMode ? undefined : "定位到节点"}>
                         <span className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-md">
                             {preview && failedPreviews[node.id] !== preview ? <img src={preview} alt={node.title} onError={() => setFailedPreviews((value) => ({ ...value, [node.id]: preview }))} className="size-full object-cover" /> : <Icon className="size-6 opacity-60" />}
@@ -170,9 +185,9 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
                     const preview = isImage ? previewUrlFor(resource.storageKey) : undefined;
                     const isChecked = checked.has(node.id);
                     const active = selectMode ? isChecked : selectedNodeIds.has(node.id);
-                    return <div key={node.id} data-node-item className={cn("group relative flex items-center rounded-lg transition", depth && "ml-5", active ? "" : "hover:bg-black/5 dark:hover:bg-white/5")} style={active ? { background: theme.toolbar.activeBg } : undefined} onMouseEnter={() => hoverNode(node.id)} onMouseLeave={(event) => {
+                    return <div key={node.id} data-node-item className={cn("group relative flex items-center rounded-lg transition", depth && "ml-5", active ? "" : "hover:bg-black/5 dark:hover:bg-white/5")} style={active ? { background: theme.toolbar.activeBg } : undefined} onMouseEnter={(event) => showPreview(node, event)} onMouseMove={(event) => movePreview(event)} onMouseLeave={(event) => {
                         const to = event.relatedTarget as Element | null;
-                        if (!to || !to.closest("[data-node-item]")) hoverNode(null);
+                        if (!to || typeof to.closest !== "function" || !to.closest("[data-node-item]")) scheduleHidePreview();
                     }}>
                         {depth ? <span className="pointer-events-none absolute -left-3 top-[calc(-50%-0.4rem)] h-[calc(100%+0.4rem)] w-3 rounded-bl-md border-b border-l opacity-45" style={{ borderColor: theme.node.stroke }} /> : null}
                         {node.type === CanvasNodeType.Group && hasChildren ? <button type="button" onClick={() => setCollapsedGroups((previous) => previous.has(node.id) ? new Set([...previous].filter((id) => id !== node.id)) : new Set(previous).add(node.id))} className="ml-1 grid size-6 shrink-0 place-items-center opacity-55 transition hover:opacity-100" aria-label={node.title}>
@@ -194,6 +209,17 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
             <span className="text-xs opacity-45">{`已选 ${checked.size}`}</span>
             <button type="button" onClick={() => void handleExport()} disabled={!checked.size || exporting} className="ml-auto flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10" style={{ color: theme.node.text }}><Download className="size-3.5" />导出选中</button>
         </div> : null}
+        {hoverPreview ? createPortal((() => {
+            const box = 300;
+            let left = hoverPreview.x + 18;
+            let top = hoverPreview.y + 18;
+            if (left + box > window.innerWidth - 8) left = hoverPreview.x - box - 18;
+            if (top + box + 32 > window.innerHeight - 8) top = hoverPreview.y - box - 32;
+            return <div data-testid="canvas-node-hover-preview" className="pointer-events-none fixed z-[2000] overflow-hidden rounded-xl border shadow-2xl" style={{ left: Math.max(8, left), top: Math.max(8, top), width: box, background: theme.toolbar.panel, borderColor: theme.toolbar.border }}>
+                <img src={hoverPreview.url} alt={hoverPreview.title} className="block size-[300px] object-contain" draggable={false} />
+                <div className="truncate px-2.5 py-1.5 text-xs font-medium" style={{ color: theme.node.text }}>{hoverPreview.title}</div>
+            </div>;
+        })(), document.body) : null}
     </div>;
 }
 
