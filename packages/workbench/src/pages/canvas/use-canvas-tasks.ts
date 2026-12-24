@@ -234,6 +234,7 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
             if (node.id !== binding.nodeId || !hasBinding(nodes, projectId, binding) || claimed.has(binding.taskId) || (previous && !replacing)) throw new ModelExecutionError("MODEL_TASK_CONFLICT");
             claimed.add(binding.taskId);
         }
+        if (resume && bindings.length) setNodes((nodes) => nodes.map((entry) => entry.id === node.id && entry.metadata?.status !== "loading" ? { ...entry, metadata: { ...entry.metadata, status: "loading", errorDetails: undefined } } : entry));
         const results = await Promise.allSettled(bindings.map(async (binding) => {
             const slot = binding.slotId !== undefined ? new AbortController() : undefined;
             const signal = slot ? AbortSignal.any([controller.signal, slot.signal]) : controller.signal;

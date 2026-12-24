@@ -319,7 +319,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 const bindings = node.metadata?.tasks?.filter((binding) => isCanvasTaskBinding(projectId, node, binding));
                 if (!bindings?.length) continue;
                 const controller = startGenerationRequest(node.id, bindings[0].sourceId);
-                void task.restore({ ...node, metadata: { ...node.metadata, tasks: bindings } }, controller).catch((error) => {
+                void task.restore({ ...node, metadata: { ...node.metadata, tasks: bindings } }, controller, true).catch((error) => {
                     if (!controller.signal.aborted) toast.error(generationErrorMessage(error), workbenchMessageOptions.error);
                 }).finally(() => finishGenerationRequest(node.id, controller));
             }

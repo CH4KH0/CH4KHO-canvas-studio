@@ -110,16 +110,16 @@ export class ModelTasks {
                     }
                 }
                 const remote = record.remote!;
-                for (let attempt = 0; attempt < 120; attempt++) {
+                // 异步视频没有固定生成时长，持续查询到上游给出终态；前 5 分钟每 2.5 秒查询，之后降为每 5 秒。
+                for (let attempt = 0; ; attempt++) {
                     signal.throwIfAborted();
                     const result = await executeModel(this.storage, { action: "video-query", call: remote.call }, signal, onText, { taskId, remote });
                     if (typeof result === "object" && "collection" in result) {
                         await save({ status: "completed", result });
                         return;
                     }
-                    if (attempt < 119) await delay(2500, undefined, { signal });
+                    await delay(attempt < 120 ? 2500 : 5000, undefined, { signal });
                 }
-                await save({ status: "paused", code: "MODEL_TASK_PAUSED" });
             } catch (error) {
                 await pendingWrite.catch(() => {});
                 if (signal.aborted) {
