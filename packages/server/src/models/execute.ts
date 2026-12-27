@@ -9,6 +9,7 @@ import type { WorkspaceConfig } from "@infinite-canvas/shared/workspace-config";
 import type { ModelCallUpstream } from "@infinite-canvas/shared/model-calls";
 import type { FsStorage } from "../storage/fs-storage.js";
 import { findChannelGroup } from "./channels.js";
+import { normalizeReferenceVideo } from "./video-reference.js";
 
 export type RemoteVideo = { upstreamId: string; channelFingerprint: string; call: LocalModelRequest["call"] };
 type TaskOptions = { taskId?: string; remote?: RemoteVideo; onUpstream?: (entry: ModelCallUpstream) => void };
@@ -42,7 +43,8 @@ export async function executeModel(storage: FsStorage, request: LocalModelReques
     const toDataUrl = async (source: string | Blob) => {
         if (typeof source === "string" && source.startsWith("data:")) return source;
         const blob = await toBlob(source);
-        return `data:${blob.type};base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`;
+        const media = blob.type.startsWith("video/") ? await normalizeReferenceVideo(blob) : blob;
+        return `data:${media.type};base64,${Buffer.from(await media.arrayBuffer()).toString("base64")}`;
     };
     const sourceUrl = (source: ModelSource) => {
         if ("collection" in source) return `asset://${source.collection}/${encodeURIComponent(source.key)}`;
