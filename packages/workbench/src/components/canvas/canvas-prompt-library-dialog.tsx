@@ -5,6 +5,7 @@ import { BookMarked, Check, ChevronDown, Copy, CornerDownLeft, ImagePlus, Maximi
 import { toast } from "sonner";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { usePromptLibraryStore, type PromptLibraryDropPosition, type PromptLibraryGroup, type PromptLibraryPrompt } from "@workbench/stores/use-prompt-library-store";
+import { useCopyText } from "@workbench/hooks/use-copy-text";
 
 type Editing = { groupId: string; promptId?: string; title: string; content: string; image?: string } | null;
 type Rect = { x: number; y: number; width: number; height: number };
@@ -78,6 +79,7 @@ export function CanvasPromptLibraryDialog({ open, onClose, onSelect }: { open: b
     const addPrompt = usePromptLibraryStore((state) => state.addPrompt);
     const updatePrompt = usePromptLibraryStore((state) => state.updatePrompt);
     const removePrompt = usePromptLibraryStore((state) => state.removePrompt);
+    const copyText = useCopyText();
     const [groupId, setGroupId] = useState(groups[0]?.id || "");
     const [query, setQuery] = useState("");
     const [editing, setEditing] = useState<Editing>(null);
@@ -155,7 +157,7 @@ export function CanvasPromptLibraryDialog({ open, onClose, onSelect }: { open: b
             closeDialog();
             return;
         }
-        void navigator.clipboard?.writeText(value).then(() => toast.success("已复制提示词")).catch(() => toast.error("复制失败"));
+        void copyText(value, "已复制提示词");
     };
     const saveEditing = () => {
         if (!editing || !editing.content.trim()) return;
@@ -401,6 +403,7 @@ export function CanvasPromptLibraryDialog({ open, onClose, onSelect }: { open: b
                                         <div className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{prompt.content}</div>
                                     </button>
                                     <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                                        <button type="button" title="复制提示词" aria-label="复制提示词" className="grid size-7 place-items-center rounded text-muted-foreground transition hover:bg-foreground/[0.06] hover:text-foreground" onClick={() => void copyText(prompt.content.trim(), "已复制提示词")}><Copy className="size-3.5" /></button>
                                         <button type="button" title="编辑提示词" aria-label="编辑提示词" className="grid size-7 place-items-center rounded text-muted-foreground transition hover:bg-foreground/[0.06] hover:text-foreground" onClick={() => openEditor(group, prompt)}><Pencil className="size-3.5" /></button>
                                         <button type="button" title="删除提示词" aria-label="删除提示词" className="grid size-7 place-items-center rounded text-muted-foreground transition hover:bg-foreground/[0.06] hover:text-destructive" onClick={() => deletePrompt(group, prompt)}><Trash2 className="size-3.5" /></button>
                                     </div>
