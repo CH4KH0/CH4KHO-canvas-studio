@@ -4,7 +4,7 @@
 
 面向 AI 图片、视频与音频创作的本地无限画布工作台。画布编排、多模型生成、参考素材编辑、对话助手、提示词库、资产生成与归档、在线素材浏览都在同一个界面里完成。
 
-本项目是 [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) 的二次开发分支，在其基础上增加了本地化数据目录、侧栏入口定制与在线素材（Civitai）标签。上游原作者信息按 MIT 协议保留，前端页面标识一并保留。
+本项目是 [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) 的二次开发分支，在上游基础上增加了提示词素材库、画布编辑与快捷键、资产归档、在线素材、多模型渠道兼容与本地存储增强。上游原作者信息按 MIT 协议保留，前端页面标识一并保留。
 
 ## 与原作者的关系
 
