@@ -35,9 +35,9 @@
 ### 4. 右键对齐 / 分布 / 统一尺寸
 
 - 新增文件：`packages/workbench/src/lib/canvas/ch4kho-align.tsx`（全部逻辑，含 `[CH4KHO]` 标记）
-- 官方文件改动：`packages/workbench/src/pages/canvas/project.tsx`（仅 2 行：import + 注册，均带 `[CH4KHO]` 标记）
-- 重放：官方更新后只需在 `project.tsx` 的 `registerCanvasNodeMenus` 注册处补回那两行，其余逻辑在新文件内无需改动。
-- 说明：多选节点右键，以最后选中的节点为基准，提供左/右/顶/底对齐、横向/纵向分布、统一尺寸。
+- 官方文件改动：`packages/workbench/src/pages/canvas/project.tsx`（导入、菜单注册与键盘快捷键处理块，均带 `[CH4KHO]` 标记）
+- 重放：官方更新后在 `project.tsx` 的 `registerCanvasNodeMenus` 注册处补回导入与注册，并保留 `keydown` 中的对齐快捷键处理块；其余逻辑在新文件内。
+- 说明：多选节点右键，以最后选中的节点为基准，提供左/右/顶/底对齐、横向/纵向分布、统一尺寸。右键菜单显示快捷键 `A / D / W / S / Q / E / X`；菜单打开时裸键触发，无菜单时 `Shift + 对应键` 触发。
 - 注意：`contribute()` 的 id 必须以宿主插件前缀 `builtin:` 开头（见 `plugin-sdk/src/runtime/registry.ts` 的 `contribute` 校验），否则抛 `PLUGIN_INVALID` 导致整个画布挂载失败。本补丁用 `builtin:ch4kho-canvas-align-menus`；菜单项自身的 id 无前缀要求。
 - 提交：`a4df7a3`；修复贡献点前缀的提交紧随本次修复。
 
@@ -116,6 +116,17 @@
 - 重放：官方更新后按上述四个文件合并；`pickFiles` 是新增公共函数，替换原有 `canvasOpenMediaPicker` 里的文件选择逻辑，本地参考复用同一函数，保证一次点击只走一条路径。
 - 说明：原「+」直接进画布选择模式，无法选本地图片。现在先弹来源菜单，两项文字明确区分来源；本地项只弹一次系统文件框，可多选，导入后按顺序自动作为**上游**参考节点连到当前提示词节点，因此既出现在参考栏，也能在输入框用 `@` 提及，且导入时不再切换选区、不再打开新图片面板把提示词面板顶掉。方向必须是「图片 → 当前节点」（`fromNodeId: added.id, toNodeId: nodeId`）：@ 列表只认入边（`canvas-resource-references.ts` 的 `toNodeId === nodeId`），早期用 `sourceNodeId` 建立的是出边，导致本地图片不进 @ 列表，此问题已修正。
 - 提交：随本次修复提交。
+
+### 14. 飞书角色提示词库与快捷复制
+
+- 新增文件：`packages/workbench/src/stores/prompt-library-feishu-pack.ts`（1405 条提示词，按三大类与主题分组）、`packages/workbench/public/prompt-library/feishu/feishu-*.webp`（对应预览图）。
+- 官方文件改动：`packages/workbench/src/stores/use-prompt-library-store.ts`（默认分组与版本迁移合并飞书素材包，不覆盖已有分组和提示词）、`packages/workbench/src/components/canvas/canvas-prompt-library-dialog.tsx`（列表悬停新增复制按钮，统一用 `useCopyText`）。
+- 重放：保留两个新文件及静态资源目录；把 `promptLibraryFeishuPackGroups` 加到默认分组和迁移 additions，并在列表操作区保留复制按钮。
+
+### 15. 本地 JSON 写入串行化与临时占用重试
+
+- 官方文件改动：`packages/server/src/storage/records.ts`（`writeDiskJson` 对同一路径排队写入，`renameWithRetry` 在 Windows 的 `EPERM / EACCES / EBUSY` 瞬时错误上退避重试）。
+- 重放：保留 `writeQueues`、`renameWithRetry` 与 `writeAtomicJson`，由 `writeDiskJson` 统一排队调用。
 
 ## 数据安全边界
 
