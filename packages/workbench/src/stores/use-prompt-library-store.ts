@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { appStateStorage } from "@workbench/services/storage/persist";
+import { promptLibraryFeishuPackGroups } from "./prompt-library-feishu-pack";
 import { promptLibraryPackGroups } from "./prompt-library-pack";
 
 export type PromptLibraryPrompt = { id: string; title: string; content: string; image?: string };
@@ -43,7 +44,7 @@ const baseDefaultGroups = (): PromptLibraryGroup[] => [
     ] },
 ];
 
-const defaultGroups = (): PromptLibraryGroup[] => [...baseDefaultGroups(), ...promptLibraryPackGroups];
+const defaultGroups = (): PromptLibraryGroup[] => [...baseDefaultGroups(), ...promptLibraryPackGroups, ...promptLibraryFeishuPackGroups];
 
 export type PromptLibraryDropPosition = "before" | "after" | "inside";
 
@@ -126,14 +127,14 @@ export const usePromptLibraryStore = create<PromptLibraryStore>()(
         }),
         {
             name: "infinite-canvas-v1:prompt_library_store",
-            version: 2,
+            version: 3,
             storage: createJSONStorage(() => appStateStorage),
             partialize: (state) => ({ groups: state.groups }),
             migrate: (persisted) => {
                 const state = persisted as { groups?: PromptLibraryGroup[] } | undefined;
                 const groups = state?.groups ?? [];
                 const existing = new Set(groups.map((group) => group.id));
-                const additions = promptLibraryPackGroups.filter((group) => !existing.has(group.id));
+                const additions = [...promptLibraryPackGroups, ...promptLibraryFeishuPackGroups].filter((group) => !existing.has(group.id));
                 return { ...(state ?? {}), groups: [...groups, ...additions] };
             },
         },
