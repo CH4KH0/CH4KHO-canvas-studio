@@ -58,7 +58,7 @@ import { registerCanvasMediaImport } from "@workbench/lib/canvas/media-import";
 import { registerCanvasAssetInsert } from "@workbench/lib/canvas/asset-insert";
 import { registerCanvasNodeActions } from "@workbench/lib/canvas/node-actions";
 import { registerCanvasNodeMenus } from "@workbench/lib/canvas/node-menus";
-import { registerCh4khoAlignMenus } from "@workbench/lib/canvas/ch4kho-align"; // [CH4KHO] 右键对齐补丁
+import { ch4khoAlignShortcutOps, registerCh4khoAlignMenus } from "@workbench/lib/canvas/ch4kho-align"; // [CH4KHO] 右键对齐补丁
 import { useCh4khoGenerationRefresh } from "@workbench/lib/canvas/ch4kho-generation-refresh"; // [CH4KHO] 生图结果实时收敛补丁
 import { registerCanvasNodeCreation } from "@workbench/lib/canvas/node-creation";
 import { registerCanvasCreationMenus } from "@workbench/lib/canvas/node-creation-menus";
@@ -947,6 +947,23 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
             const key = event.key.toLowerCase();
             const isModifierShortcut = event.metaKey || event.ctrlKey;
 
+            // [CH4KHO] 右键菜单打开时裸键执行；未开菜单时 Shift+键执行对齐/分布/统一尺寸。
+            const alignMenuOpen = contextMenu?.type === "node";
+            const alignShortcut = !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey
+                && (alignMenuOpen ? !event.shiftKey : !contextMenu && event.shiftKey);
+            if (alignShortcut) {
+                const snapshot = session.getSnapshot();
+                const ops = ch4khoAlignShortcutOps(snapshot.nodes, snapshot.selection.nodeIds, key);
+                if (ops) {
+                    event.preventDefault();
+                    setContextMenu(null);
+                    void executeCommand(canvasApply, { ops }, commandOptions).catch((error) => {
+                        if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
+                    });
+                    return;
+                }
+            }
+
             if (isModifierShortcut && key === "c" && window.getSelection()?.toString()) return;
 
             if (isModifierShortcut && !event.altKey && key === "z") {
@@ -1031,7 +1048,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [commandOptions, copySelectedNodes, nodeInfo, pasteClipboard, redoCanvas, selectedConnectionId, session, setConnecting, undoCanvas]);
+    }, [commandOptions, contextMenu, copySelectedNodes, nodeInfo, pasteClipboard, redoCanvas, selectedConnectionId, session, setConnecting, undoCanvas]);
 
     useEffect(() => {
         const handlePaste = (event: ClipboardEvent) => {

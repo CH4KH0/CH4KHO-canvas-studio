@@ -11,8 +11,8 @@ type UpdateOp = Extract<CanvasDocumentOp, { type: "update_node" }>;
 type Node = { id: string; position: { x: number; y: number }; width: number; height: number };
 type BuildOps = (selected: Node[], base: Node) => UpdateOp[];
 
-function captureOps(canvas: PluginCanvas, nodeIds: string[], build: BuildOps): UpdateOp[] {
-    const byId = new Map(canvas.getSnapshot().nodes.map((node) => [node.id, node]));
+function captureOps(nodes: readonly Node[], nodeIds: readonly string[], build: BuildOps): UpdateOp[] {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
     const selected = nodeIds.map((id) => byId.get(id)).filter((node): node is Node => Boolean(node));
     const base = nodeIds.length ? byId.get(nodeIds[nodeIds.length - 1]) : undefined;
     if (selected.length < 2 || !base) throw new PluginError("PLUGIN_INACTIVE");
@@ -47,6 +47,32 @@ function distributeOps(selected: Node[], base: Node, axis: "x" | "y", size: "wid
     }));
 }
 
+type AlignAction = {
+    id: string;
+    title: string;
+    shortcut: string;
+    Icon: LucideIcon;
+    build: BuildOps;
+};
+
+const alignActions: AlignAction[] = [
+    { id: "align-left", title: "左对齐", shortcut: "A", Icon: AlignStartHorizontal, build: (selected, base) => positionOps(selected, base, "x", () => base.position.x) },
+    { id: "align-right", title: "右对齐", shortcut: "D", Icon: AlignEndHorizontal, build: (selected, base) => positionOps(selected, base, "x", (node) => base.position.x + base.width - node.width) },
+    { id: "align-top", title: "顶对齐", shortcut: "W", Icon: AlignStartVertical, build: (selected, base) => positionOps(selected, base, "y", () => base.position.y) },
+    { id: "align-bottom", title: "底对齐", shortcut: "S", Icon: AlignEndVertical, build: (selected, base) => positionOps(selected, base, "y", (node) => base.position.y + base.height - node.height) },
+    { id: "distribute-x", title: "横向分布", shortcut: "Q", Icon: AlignHorizontalDistributeCenter, build: (selected, base) => distributeOps(selected, base, "x", "width") },
+    { id: "distribute-y", title: "纵向分布", shortcut: "E", Icon: AlignVerticalDistributeCenter, build: (selected, base) => distributeOps(selected, base, "y", "height") },
+    { id: "size", title: "统一尺寸", shortcut: "X", Icon: Maximize2, build: (selected, base) => selected.filter((node) => node.id !== base.id).map((node) => ({ type: "update_node", id: node.id, patch: { width: base.width, height: base.height } })) },
+];
+const alignActionsByShortcut = new Map(alignActions.map((action) => [action.shortcut.toLowerCase(), action]));
+
+/** [CH4KHO] 把右键菜单字母键映射为同一套对齐操作；不匹配时返回 null。 */
+export function ch4khoAlignShortcutOps(nodes: readonly Node[], nodeIds: readonly string[], key: string): UpdateOp[] | null {
+    const action = alignActionsByShortcut.get(key.toLowerCase());
+    if (!action) return null;
+    return captureOps(nodes, nodeIds, action.build);
+}
+
 export function registerCh4khoAlignMenus(session: CanvasSession) {
     return builtinPlugin.extensions.contribute(menus, {
         id: "builtin:ch4kho-canvas-align-menus",
@@ -58,23 +84,18 @@ export function registerCh4khoAlignMenus(session: CanvasSession) {
                 const nodeIds = [...canvas.getSelectedIds()];
                 if (nodeIds.length < 2) return items;
                 const options = { scope: canvas.scope };
-                const action = (id: string, title: string, Icon: LucideIcon, build: BuildOps): PluginMenuItem => ({
+                const action = ({ id, title, shortcut, Icon, build }: AlignAction): PluginMenuItem => ({
                     id: `ch4kho:${id}`,
                     type: "action",
                     title,
                     icon: <Icon className="size-4" />,
+                    shortcut,
                     tooltip: "以最后选中的对象为基准",
-                    run: () => ctx.commands.execute(canvasApply, { ops: captureOps(canvas, nodeIds, build) }, options),
+                    run: () => ctx.commands.execute(canvasApply, { ops: captureOps(canvas.getSnapshot().nodes, nodeIds, build) }, options),
                 });
                 const alignItems: PluginMenuItem[] = [
                     { id: "ch4kho:align-separator", type: "separator" },
-                    action("align-left", "左对齐", AlignStartHorizontal, (selected, base) => positionOps(selected, base, "x", () => base.position.x)),
-                    action("align-right", "右对齐", AlignEndHorizontal, (selected, base) => positionOps(selected, base, "x", (node) => base.position.x + base.width - node.width)),
-                    action("align-top", "顶对齐", AlignStartVertical, (selected, base) => positionOps(selected, base, "y", () => base.position.y)),
-                    action("align-bottom", "底对齐", AlignEndVertical, (selected, base) => positionOps(selected, base, "y", (node) => base.position.y + base.height - node.height)),
-                    action("distribute-x", "横向分布", AlignHorizontalDistributeCenter, (selected, base) => distributeOps(selected, base, "x", "width")),
-                    action("distribute-y", "纵向分布", AlignVerticalDistributeCenter, (selected, base) => distributeOps(selected, base, "y", "height")),
-                    action("size", "统一尺寸", Maximize2, (selected, base) => selected.filter((node) => node.id !== base.id).map((node) => ({ type: "update_node", id: node.id, patch: { width: base.width, height: base.height } }))),
+                    ...alignActions.map(action),
                 ];
                 return [...items, ...alignItems];
             },
